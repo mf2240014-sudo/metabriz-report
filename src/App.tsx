@@ -61,7 +61,6 @@ const STORAGE_KEYS = {
   profilePhoto: 'metabriz_profile_photo_v1',
   execStatus: 'metabriz_executive_status_v1',
   sheetUrl: 'metabriz_google_sheet_url_v1',
-  dailyPostSheetUrl: 'metabriz_daily_post_sheet_url_v1',
   lastSync: 'metabriz_google_sheet_last_sync_v1',
   sheetDeadId: 'metabriz_sheet_dead_id_v1',
 };
@@ -221,110 +220,6 @@ function resizeImageToDataUrl(file: File, maxSize = 256): Promise<string> {
 
 
 
-const US_STATE_NAMES = [
-  'alabama',
-  'alaska',
-  'arizona',
-  'arkansas',
-  'california',
-  'colorado',
-  'connecticut',
-  'delaware',
-  'florida',
-  'georgia',
-  'hawaii',
-  'idaho',
-  'illinois',
-  'indiana',
-  'iowa',
-  'kansas',
-  'kentucky',
-  'louisiana',
-  'maine',
-  'maryland',
-  'massachusetts',
-  'michigan',
-  'minnesota',
-  'mississippi',
-  'missouri',
-  'montana',
-  'nebraska',
-  'nevada',
-  'new hampshire',
-  'new jersey',
-  'new mexico',
-  'new york',
-  'north carolina',
-  'north dakota',
-  'ohio',
-  'oklahoma',
-  'oregon',
-  'pennsylvania',
-  'rhode island',
-  'south carolina',
-  'south dakota',
-  'tennessee',
-  'texas',
-  'utah',
-  'vermont',
-  'virginia',
-  'washington',
-  'west virginia',
-  'wisconsin',
-  'wyoming',
-  'district of columbia',
-  'washington dc',
-  'washington d c',
-];
-
-const US_STATE_ABBR_LIST = [
-  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
-  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
-  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
-  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
-  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
-  'DC',
-];
-
-const US_STATE_ABBREVIATIONS = new Set(US_STATE_ABBR_LIST.map((c) => c.toLowerCase()));
-const US_STATE_PAREN_REGEX = new RegExp(`\\(\\s*(${US_STATE_ABBR_LIST.join('|')})\\s*\\)`, 'i');
-const US_STATE_TRAILING_UPPER_REGEX = new RegExp(`(?:^|[\\s,])${`(${US_STATE_ABBR_LIST.join('|')})`}\\b`);
-
-function isValidUsState(rawCell: string): boolean {
-  if (!rawCell) return false;
-  const trimmed = rawCell.trim();
-  if (!trimmed) return false;
-
-  const lower = trimmed
-    .toLowerCase()
-    .replace(/[.,()[\]{}]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!lower || lower === 'state' || lower === 'states' || lower === 'us state' || lower === 'us states') {
-    return false;
-  }
-
-  // Match parenthesized US State abbreviations like "(CA)", "Los Angeles (CA)", "(NY)", "(TX)"
-  if (US_STATE_PAREN_REGEX.test(trimmed)) return true;
-
-  // Match standalone 2-letter US State codes like "CA", "NY", "TX", "FL", "PA"
-  if (US_STATE_ABBREVIATIONS.has(lower)) return true;
-
-  // Match uppercase trailing state codes like "Miami, FL" or "Austin TX"
-  if (US_STATE_TRAILING_UPPER_REGEX.test(trimmed)) return true;
-
-  // Match full US State names anywhere in the cell
-  if (US_STATE_NAMES.includes(lower)) return true;
-  for (const name of US_STATE_NAMES) {
-    const escaped = name.replace(/\s+/g, '\\s+');
-    if (new RegExp(`\\b${escaped}\\b`, 'i').test(lower)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
 function normalizeBengaliDigits(text: string): string {
@@ -334,7 +229,7 @@ function normalizeBengaliDigits(text: string): string {
 function cleanCsvCell(raw: string): string {
   if (!raw) return '';
   return normalizeBengaliDigits(raw.normalize('NFC'))
-    .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, ' ')
+    .replace(/[\u00A0\u200B-\u200D\uFEFF\uFE0E\uFE0F]/g, ' ')
     .replace(/["']/g, '')
     // Merge thousands-grouped numbers like "1,057" -> "1057" before stripping remaining commas
     .replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1')
@@ -405,117 +300,21 @@ function normalizeStatusCell(cell: string): string {
     .toLowerCase();
 }
 
-function isStateHeaderCell(cell: string): boolean {
-  const lower = normalizeStatusCell(cell);
-  return /^(?:us\s*)?states?$/.test(lower);
-}
-
-function isTPostHeaderCell(cell: string): boolean {
-  const lower = normalizeStatusCell(cell);
-  return /^(?:t\.?\s*posts?|total\s*posts?|মোট\s*পোস্ট)$/iu.test(lower);
-}
-
 function isIgnoredHeaderRow(row: string[]): boolean {
   for (const cell of row) {
-    const trimmed = cell.trim();
-    if (!trimmed) continue;
-    const norm = normalizeStatusCell(trimmed);
+    const clean = normalizeStatusCell(cell);
+    if (!clean) continue;
 
     if (
-      (/(?:^|\b)states(?:\b|$)/i.test(norm) && !/united\s+states/i.test(norm)) ||
-      norm.includes('post status') ||
-      norm.includes('id status') ||
-      norm.includes('grand total') ||
-      /মোট\s*id/iu.test(norm)
+      (/(?:^|\b)states(?:\b|$)/i.test(clean) && !/united\s+states/i.test(clean)) ||
+      clean.includes('post status') ||
+      clean.includes('grand total') ||
+      /মোট\s*id/iu.test(clean)
     ) {
       return true;
     }
   }
   return false;
-}
-
-function detectTableSplitIndex(rows: string[][]): number {
-  let maxCols = 0;
-  for (const row of rows) {
-    if (row.length > maxCols) maxCols = row.length;
-
-    const stateCols: number[] = [];
-    for (let i = 0; i < row.length; i++) {
-      if (isStateHeaderCell(row[i])) stateCols.push(i);
-    }
-    if (stateCols.length >= 2) {
-      const first = stateCols[0];
-      const second = stateCols[1];
-      for (let k = first + 2; k <= second - 2; k++) {
-        if (!row[k]) return k;
-      }
-    }
-  }
-
-  for (const row of rows) {
-    for (let i = 12; i < row.length; i++) {
-      if (isStateHeaderCell(row[i])) return 11;
-    }
-  }
-
-  // Left table: columns 0-10 (K = 10); Col 11 separator; Right table: columns 12-22 (W = 22)
-  return maxCols > 11 ? 11 : -1;
-}
-
-interface CellStatusClassification {
-  isLive: boolean;
-  isWarmup: boolean;
-  isDead: boolean;
-  isDlSubmit: boolean;
-}
-
-function classifyCellStatus(cell: string): CellStatusClassification {
-  const norm = normalizeStatusCell(cell);
-  if (!norm) {
-    return { isLive: false, isWarmup: false, isDead: false, isDlSubmit: false };
-  }
-
-  if (norm.includes('no post live id') || norm === 'new id') {
-    return { isLive: false, isWarmup: true, isDead: false, isDlSubmit: false };
-  }
-  if (norm.includes('post live id') || norm === 'live id') {
-    return { isLive: true, isWarmup: false, isDead: false, isDlSubmit: false };
-  }
-  if (norm.includes('disable') || norm.includes('video selfie')) {
-    return { isLive: false, isWarmup: false, isDead: true, isDlSubmit: false };
-  }
-  if (norm.includes('dl submit')) {
-    return { isLive: false, isWarmup: false, isDead: false, isDlSubmit: true };
-  }
-
-  return { isLive: false, isWarmup: false, isDead: false, isDlSubmit: false };
-}
-
-function isSliceValidDataRow(cells: string[]): boolean {
-  for (let i = 0; i < cells.length; i++) {
-    const val = (cells[i] ?? '').trim();
-    if (!val) continue;
-    const status = classifyCellStatus(val);
-    if (status.isLive || status.isWarmup || status.isDead || status.isDlSubmit) {
-      return true;
-    }
-    if (isValidUsState(val)) {
-      return true;
-    }
-    if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(val)) {
-      return true;
-    }
-    if (i > 0 && /^\d{6,}$/.test(val)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function parseNumericPostCount(cell: string): number {
-  const trimmed = (cell ?? '').replace(/['"✓✔]/g, '').trim();
-  if (!trimmed || !/^\d+$/.test(trimmed)) return 0;
-  return Math.max(0, parseInt(trimmed, 10));
 }
 
 function analyzeSheetRowsOverall(rows: string[][]): {
@@ -524,67 +323,37 @@ function analyzeSheetRowsOverall(rows: string[][]): {
   warmupCount: number;
   dlSubmittedCount: number;
   deadCount: number;
-  marketplacePostsSum: number;
 } | null {
-  const splitIdx = detectTableSplitIndex(rows);
-
-  // Default T. Post columns: K (index 10) and W (index 22), or detected dynamically from T. Post headers
-  let leftTPostCol = splitIdx === -1 ? -1 : 10;
-  let rightTPostCol = splitIdx === -1 ? -1 : 22;
-
   let liveCount = 0;
   let warmupCount = 0;
   let dlSubmittedCount = 0;
   let deadCount = 0;
-  let marketplacePostsSum = 0;
 
   for (const row of rows) {
     if (!row.some(Boolean)) continue;
 
-    // Detect T. Post header columns before ignoring header rows
-    for (let i = 0; i < row.length; i++) {
-      if (isTPostHeaderCell(row[i])) {
-        if (splitIdx === -1 || i < splitIdx) {
-          leftTPostCol = i;
-        } else if (i > splitIdx) {
-          rightTPostCol = i;
-        }
-      }
-    }
-
-    // Ignore all header / summary rows ("States", "Post Status", "ID Status", "Grand Total", "মোট ID")
+    // Skip header / summary rows ("States", "Post Status", "Grand Total", "মোট ID")
     if (isIgnoredHeaderRow(row)) {
       continue;
     }
 
-    // Scan every cell in the row for normalized status phrases
+    // Normalize and scan every cell in the row
     for (const cell of row) {
-      const status = classifyCellStatus(cell);
-      if (status.isWarmup) {
+      const clean = cell
+        .replace(/['"✓✔]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+      if (!clean) continue;
+
+      if (clean.includes('no post live id') || clean === 'new id') {
         warmupCount += 1;
-      } else if (status.isLive) {
+      } else if (clean.includes('post live id') || clean === 'live id') {
         liveCount += 1;
-      } else if (status.isDead) {
+      } else if (clean.includes('disable') || clean.includes('video selfie')) {
         deadCount += 1;
-      } else if (status.isDlSubmit) {
+      } else if (clean.includes('dl submit')) {
         dlSubmittedCount += 1;
-      }
-    }
-
-    // Sum T. Post columns (cols K & W, indices 10 & 22) for valid data rows only
-    if (splitIdx === -1) {
-      if (leftTPostCol >= 0 && leftTPostCol < row.length && isSliceValidDataRow(row)) {
-        marketplacePostsSum += parseNumericPostCount(row[leftTPostCol] ?? '');
-      }
-    } else {
-      const leftSlice = row.slice(0, splitIdx);
-      if (leftTPostCol >= 0 && leftTPostCol < splitIdx && isSliceValidDataRow(leftSlice)) {
-        marketplacePostsSum += parseNumericPostCount(row[leftTPostCol] ?? '');
-      }
-
-      const rightSlice = row.length > splitIdx + 1 ? row.slice(splitIdx + 1) : [];
-      if (rightTPostCol > splitIdx && rightTPostCol < row.length && isSliceValidDataRow(rightSlice)) {
-        marketplacePostsSum += parseNumericPostCount(row[rightTPostCol] ?? '');
       }
     }
   }
@@ -600,7 +369,6 @@ function analyzeSheetRowsOverall(rows: string[][]): {
     warmupCount,
     dlSubmittedCount,
     deadCount,
-    marketplacePostsSum,
   };
 }
 
@@ -629,166 +397,19 @@ function parseSheetTextToUpdates(rawText: string): {
     };
   }
 
+  // Update ONLY ID counts; preserve Marketplace Posts & Leads Generated for manual entry
   const metricsPartial: Partial<DailyReportMetrics> = {
     totalId: analysis.totalValidRows,
     usaId: analysis.totalValidRows,
     liveId: analysis.liveCount,
     warmupId: analysis.warmupCount,
     dlSubmitted: analysis.dlSubmittedCount,
-    marketplacePosts: analysis.marketplacePostsSum,
   };
 
   return {
     metricsPartial,
     deadCount: analysis.deadCount,
-    summary: `Synced ${analysis.totalValidRows} Total IDs (${analysis.liveCount} Live · ${analysis.warmupCount} Warmup · ${analysis.deadCount} Disabled · ${analysis.dlSubmittedCount} DL · ${analysis.marketplacePostsSum} Posts).`,
-  };
-}
-
-const MONTH_NAME_MAP: Record<string, number> = {
-  jan: 1,
-  january: 1,
-  feb: 2,
-  february: 2,
-  mar: 3,
-  march: 3,
-  apr: 4,
-  april: 4,
-  may: 5,
-  jun: 6,
-  june: 6,
-  jul: 7,
-  july: 7,
-  aug: 8,
-  august: 8,
-  sep: 9,
-  sept: 9,
-  september: 9,
-  oct: 10,
-  october: 10,
-  nov: 11,
-  november: 11,
-  dec: 12,
-  december: 12,
-};
-
-function formatReportDateToDdMmYyyy(dateStr: string): string | null {
-  const trimmed = normalizeBengaliDigits(dateStr).trim();
-  if (!trimmed) return null;
-
-  // Match DD-MM-YYYY or DD/MM/YYYY
-  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (dmyMatch) {
-    return `${dmyMatch[1].padStart(2, '0')}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[3]}`;
-  }
-
-  // Match YYYY-MM-DD
-  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  if (ymdMatch) {
-    return `${ymdMatch[3].padStart(2, '0')}-${ymdMatch[2].padStart(2, '0')}-${ymdMatch[1]}`;
-  }
-
-  // Match "10 December 2026" or "9 Dec 2026"
-  const textDmyMatch = trimmed.match(/^(\d{1,2})\s+([a-zA-Z]+),?\s+(\d{4})$/);
-  if (textDmyMatch) {
-    const monthNum = MONTH_NAME_MAP[textDmyMatch[2].toLowerCase()];
-    if (monthNum) {
-      return `${textDmyMatch[1].padStart(2, '0')}-${String(monthNum).padStart(2, '0')}-${textDmyMatch[3]}`;
-    }
-  }
-
-  // Match "December 10, 2026"
-  const textMdyMatch = trimmed.match(/^([a-zA-Z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
-  if (textMdyMatch) {
-    const monthNum = MONTH_NAME_MAP[textMdyMatch[1].toLowerCase()];
-    if (monthNum) {
-      return `${textMdyMatch[2].padStart(2, '0')}-${String(monthNum).padStart(2, '0')}-${textMdyMatch[3]}`;
-    }
-  }
-
-  const parsed = new Date(trimmed);
-  if (!Number.isNaN(parsed.getTime())) {
-    const dd = String(parsed.getDate()).padStart(2, '0');
-    const mm = String(parsed.getMonth() + 1).padStart(2, '0');
-    const yyyy = String(parsed.getFullYear());
-    return `${dd}-${mm}-${yyyy}`;
-  }
-
-  return null;
-}
-
-function parseDailyPostReportTab(
-  rawText: string,
-  targetReportDateStr: string
-): {
-  postCount: number;
-  matchedDate: string;
-  usedFallbackLatest: boolean;
-} | null {
-  const rows = parseDelimitedRows(rawText);
-  if (rows.length === 0) return null;
-
-  const dateBlocks: { date: string; count: number }[] = [];
-  let activeBlock: { date: string; count: number } | null = null;
-
-  for (const row of rows) {
-    const colA = (row[0] ?? '').replace(/['"✓✔]/g, '').trim();
-    const colC = (row[2] ?? '').replace(/['"✓✔]/g, '').trim();
-
-    // Detect DD-MM-YYYY date section header in Column A
-    const dateMatch = colA.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
-    if (dateMatch && !/zillow\.com/i.test(colC)) {
-      const normalizedDate = `${dateMatch[1].padStart(2, '0')}-${dateMatch[2].padStart(2, '0')}-${dateMatch[3]}`;
-      const existingIdx = dateBlocks.findIndex((b) => b.date === normalizedDate);
-      if (existingIdx !== -1) {
-        activeBlock = dateBlocks[existingIdx];
-      } else {
-        activeBlock = { date: normalizedDate, count: 0 };
-        dateBlocks.push(activeBlock);
-      }
-      continue;
-    }
-
-    if (!activeBlock) continue;
-
-    // Skip obvious sub-header rows inside a date block
-    const colALower = colA.toLowerCase();
-    if (/^(?:id|sl|no|date|total|link|url|post|serial)$/i.test(colALower)) {
-      continue;
-    }
-
-    // Count rows belonging to this date: ID number in Column A + Zillow URL in Column C
-    const hasIdInColA = /\d/.test(colA);
-    const hasZillowInColC = /zillow\.com/i.test(colC) || (/zillow/i.test(colC) && /\//.test(colC));
-    const hasHttpUrlInColC = /^https?:\/\//i.test(colC);
-
-    if ((hasIdInColA && (hasZillowInColC || hasHttpUrlInColC)) || hasZillowInColC) {
-      activeBlock.count += 1;
-    }
-  }
-
-  if (dateBlocks.length === 0) {
-    return null;
-  }
-
-  const targetDdMmYyyy = formatReportDateToDdMmYyyy(targetReportDateStr);
-  if (targetDdMmYyyy) {
-    const exactBlock = dateBlocks.find((b) => b.date === targetDdMmYyyy);
-    if (exactBlock) {
-      return {
-        postCount: exactBlock.count,
-        matchedDate: exactBlock.date,
-        usedFallbackLatest: false,
-      };
-    }
-  }
-
-  // Default to the latest / bottom-most date block in the sheet if selected date isn't found yet
-  const latestBlock = dateBlocks[dateBlocks.length - 1];
-  return {
-    postCount: latestBlock.count,
-    matchedDate: latestBlock.date,
-    usedFallbackLatest: true,
+    summary: `Synced ${analysis.totalValidRows} Total IDs (${analysis.liveCount} Live · ${analysis.warmupCount} Warmup · ${analysis.deadCount} Disabled · ${analysis.dlSubmittedCount} DL). Posts & Leads kept manual.`,
   };
 }
 
@@ -1002,13 +623,6 @@ export default function App() {
   const [sheetUrl, setSheetUrl] = useState<string>(() => {
     try {
       return localStorage.getItem(STORAGE_KEYS.sheetUrl) ?? '';
-    } catch {
-      return '';
-    }
-  });
-  const [dailyPostSheetUrl, setDailyPostSheetUrl] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.dailyPostSheetUrl) ?? '';
     } catch {
       return '';
     }
@@ -1268,31 +882,12 @@ export default function App() {
     setStickyNotes((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const fetchCsvTextFromUrl = async (rawUrl: string, tabLabel: string): Promise<string> => {
-    const fetchUrl = normalizeGoogleSheetCsvUrl(rawUrl);
-    const cacheBustedUrl = `${fetchUrl}${fetchUrl.includes('?') ? '&' : '?'}_ts=${Date.now()}`;
-    const response = await fetch(cacheBustedUrl);
-    if (!response.ok) {
-      throw new Error(`${tabLabel}: HTTP ${response.status} — Ensure the sheet is published to web as CSV.`);
-    }
-    const csvText = await response.text();
-    const trimmedPreview = csvText.trim().slice(0, 200).toLowerCase();
-    if (trimmedPreview.startsWith('<!doctype') || trimmedPreview.startsWith('<html')) {
-      throw new Error(
-        `${tabLabel}: Received an HTML webpage instead of CSV. Use "File → Share → Publish to web → Comma-separated values (.csv)".`
-      );
-    }
-    return csvText;
-  };
-
   const handleFetchGoogleSheet = async () => {
-    const trimmedFleetUrl = sheetUrl.trim();
-    const trimmedDailyUrl = dailyPostSheetUrl.trim();
-
-    if (!trimmedFleetUrl && !trimmedDailyUrl) {
+    const trimmed = sheetUrl.trim();
+    if (!trimmed) {
       setSyncFeedback({
         type: 'error',
-        message: 'Enter at least one published Google Sheet CSV URL or paste rows below.',
+        message: 'Enter a published Google Sheet CSV URL or paste rows below.',
       });
       return;
     }
@@ -1300,66 +895,48 @@ export default function App() {
     setSyncLoading(true);
     setSyncFeedback(null);
     try {
-      localStorage.setItem(STORAGE_KEYS.sheetUrl, trimmedFleetUrl);
-      localStorage.setItem(STORAGE_KEYS.dailyPostSheetUrl, trimmedDailyUrl);
+      localStorage.setItem(STORAGE_KEYS.sheetUrl, trimmed);
     } catch {
       // ignore
     }
 
     try {
-      let nextMetricsPartial: Partial<DailyReportMetrics> = {};
-      let nextDeadCount: number | null = null;
-      const summaryParts: string[] = [];
-
-      // 1. Parse Tab 1 ("FB ID 2" - Overall ID Fleet) if provided
-      if (trimmedFleetUrl) {
-        const fleetCsv = await fetchCsvTextFromUrl(trimmedFleetUrl, 'Overall Fleet Tab');
-        const fleetResult = parseSheetTextToUpdates(fleetCsv);
-        if (!fleetResult.metricsPartial) {
-          throw new Error(fleetResult.summary);
-        }
-        nextMetricsPartial = { ...fleetResult.metricsPartial };
-        nextDeadCount = fleetResult.deadCount;
-        summaryParts.push(
-          `${fleetResult.metricsPartial.totalId} Total IDs (${fleetResult.metricsPartial.liveId} Live · ${fleetResult.metricsPartial.warmupId} Warmup · ${fleetResult.deadCount ?? 0} Disabled · ${fleetResult.metricsPartial.dlSubmitted} DL)`
+      const fetchUrl = normalizeGoogleSheetCsvUrl(trimmed);
+      const cacheBustedUrl = `${fetchUrl}${fetchUrl.includes('?') ? '&' : '?'}_ts=${Date.now()}`;
+      const response = await fetch(cacheBustedUrl);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} — Ensure the sheet is published to web as CSV.`);
+      }
+      const csvText = await response.text();
+      const trimmedPreview = csvText.trim().slice(0, 200).toLowerCase();
+      if (trimmedPreview.startsWith('<!doctype') || trimmedPreview.startsWith('<html')) {
+        throw new Error(
+          'Received an HTML webpage instead of CSV. Use "File → Share → Publish to web → Comma-separated values (.csv)".'
         );
       }
 
-      // 2. Parse Tab 2 ("Daily Post report" - Date-Wise Today's Posts) if provided
-      if (trimmedDailyUrl) {
-        const dailyCsv = await fetchCsvTextFromUrl(trimmedDailyUrl, 'Daily Post Report Tab');
-        const dailyResult = parseDailyPostReportTab(dailyCsv, metrics.date);
-        if (!dailyResult) {
-          throw new Error(
-            'Daily Post Report Tab: No DD-MM-YYYY date blocks or Zillow post rows found in Column A / C.'
-          );
+      const result = parseSheetTextToUpdates(csvText);
+
+      if (!result.metricsPartial) {
+        setSyncFeedback({ type: 'error', message: result.summary });
+      } else {
+        if (result.deadCount !== null) setSheetDeadId(result.deadCount);
+        setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
+
+        const timestamp = new Date().toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        setLastSyncTime(timestamp);
+        try {
+          localStorage.setItem(STORAGE_KEYS.lastSync, timestamp);
+        } catch {
+          // ignore
         }
-        nextMetricsPartial.marketplacePosts = dailyResult.postCount;
-        const dateNote = dailyResult.usedFallbackLatest
-          ? `${dailyResult.matchedDate} latest`
-          : dailyResult.matchedDate;
-        summaryParts.push(`Daily Posts (${dateNote}): ${dailyResult.postCount}`);
-      } else if (nextMetricsPartial.marketplacePosts !== undefined) {
-        summaryParts.push(`${nextMetricsPartial.marketplacePosts} Posts`);
+
+        setSyncFeedback({ type: 'success', message: result.summary });
+        triggerToast('Google Sheet Synced', result.summary);
       }
-
-      if (nextDeadCount !== null) setSheetDeadId(nextDeadCount);
-      setMetrics((prev) => ({ ...prev, ...nextMetricsPartial }));
-
-      const timestamp = new Date().toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      setLastSyncTime(timestamp);
-      try {
-        localStorage.setItem(STORAGE_KEYS.lastSync, timestamp);
-      } catch {
-        // ignore
-      }
-
-      const combinedSummary = `Synced ${summaryParts.join(' · ')}.`;
-      setSyncFeedback({ type: 'success', message: combinedSummary });
-      triggerToast('Google Sheet Synced', combinedSummary);
     } catch (err) {
       setSyncFeedback({
         type: 'error',
@@ -1376,28 +953,6 @@ export default function App() {
   const handleApplyPastedRows = () => {
     const result = parseSheetTextToUpdates(sheetPasteText);
     if (!result.metricsPartial) {
-      const dailyResult = parseDailyPostReportTab(sheetPasteText, metrics.date);
-      if (dailyResult) {
-        setMetrics((prev) => ({ ...prev, marketplacePosts: dailyResult.postCount }));
-        const timestamp = new Date().toLocaleTimeString('en-US', {
-          hour: '2-digit',
-          minute: '2-digit',
-        });
-        setLastSyncTime(timestamp);
-        try {
-          localStorage.setItem(STORAGE_KEYS.lastSync, timestamp);
-        } catch {
-          // ignore
-        }
-        const dateNote = dailyResult.usedFallbackLatest
-          ? `${dailyResult.matchedDate} latest`
-          : dailyResult.matchedDate;
-        const msg = `Synced Daily Posts (${dateNote}): ${dailyResult.postCount} Marketplace Posts.`;
-        setSyncFeedback({ type: 'success', message: msg });
-        triggerToast('Daily Posts Synced', msg);
-        return;
-      }
-
       setSyncFeedback({ type: 'error', message: result.summary });
       return;
     }
@@ -2187,8 +1742,8 @@ export default function App() {
                       </h3>
                       <p className="text-xs text-slate-300">
                         {lastSyncTime
-                          ? `Last synced at ${lastSyncTime} · Dual-tab CSV sync`
-                          : 'Sync Overall Fleet (Tab 1) & Daily Post Report (Tab 2)'}
+                          ? `Last synced at ${lastSyncTime} · ID counts synced (Posts & Leads manual)`
+                          : 'Sync ID counts safely (Marketplace Posts & Leads stay manual)'}
                       </p>
                     </div>
                   </div>
@@ -2204,53 +1759,31 @@ export default function App() {
                 <HudCircuitLine />
               </div>
 
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="google-sheet-url"
-                    className="block text-xs font-semibold text-cyan-200"
-                  >
-                    Overall ID Fleet Tab CSV URL (&quot;FB ID 2&quot;)
-                  </label>
+              <div className="space-y-2">
+                <label
+                  htmlFor="google-sheet-url"
+                  className="block text-xs font-semibold text-cyan-200"
+                >
+                  Published Google Sheet URL (CSV / Link)
+                </label>
+                <div className="flex gap-2">
                   <input
                     id="google-sheet-url"
                     type="url"
                     value={sheetUrl}
                     onChange={(e) => setSheetUrl(e.target.value)}
-                    placeholder="https://docs.google.com/spreadsheets/d/.../pub?gid=0&single=true&output=csv"
-                    className="cosmic-input w-full h-9 px-1 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none"
+                    placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv"
+                    className="cosmic-input flex-1 h-9 px-1 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none"
                   />
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="daily-post-sheet-url"
-                      className="block text-xs font-semibold text-cyan-200"
-                    >
-                      Daily Post Report Tab CSV URL
-                    </label>
-                    <span className="text-[11px] text-[#ffd700]">Optional · Matches {metrics.date}</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      id="daily-post-sheet-url"
-                      type="url"
-                      value={dailyPostSheetUrl}
-                      onChange={(e) => setDailyPostSheetUrl(e.target.value)}
-                      placeholder="https://docs.google.com/spreadsheets/d/.../pub?gid=...&single=true&output=csv"
-                      className="cosmic-input flex-1 h-9 px-1 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleFetchGoogleSheet}
-                      disabled={syncLoading}
-                      className="hud-action-cyan inline-flex items-center gap-1.5 px-4 h-9 rounded-xl text-xs font-semibold border disabled:opacity-60 whitespace-nowrap cursor-pointer shrink-0"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 text-[#00f3ff] ${syncLoading ? 'animate-spin' : ''}`} />
-                      <span>{syncLoading ? 'Fetching...' : 'Fetch Sheet'}</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleFetchGoogleSheet}
+                    disabled={syncLoading}
+                    className="hud-action-cyan inline-flex items-center gap-1.5 px-4 h-9 rounded-xl text-xs font-semibold border disabled:opacity-60 whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 text-[#00f3ff] ${syncLoading ? 'animate-spin' : ''}`} />
+                    <span>{syncLoading ? 'Fetching...' : 'Fetch Sheet'}</span>
+                  </button>
                 </div>
               </div>
 
@@ -2262,7 +1795,7 @@ export default function App() {
                   >
                     Or Paste CSV / Sheet Rows
                   </label>
-                  <span className="text-[11px] text-slate-300">Combined Sheet Totals</span>
+                  <span className="text-[11px] text-slate-300">ID Counts Only</span>
                 </div>
                 <textarea
                   id="sheet-paste-area"
