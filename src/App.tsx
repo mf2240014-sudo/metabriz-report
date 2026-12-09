@@ -14,7 +14,6 @@ import {
   FileSpreadsheet,
   MessageCircle,
   Minus,
-  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -43,15 +42,6 @@ interface DailyReportMetrics {
   leadsGenerated: number;
 }
 
-interface IdBatch {
-  id: string;
-  name: string;
-  live: number;
-  total: number;
-  warmup?: number;
-  dead?: number;
-}
-
 interface StickyNoteItem {
   id: string;
   text: string;
@@ -66,7 +56,6 @@ interface ToastMessage {
 
 const STORAGE_KEYS = {
   metrics: 'metabriz_daily_metrics_v2',
-  batches: 'metabriz_id_batches_v3',
   stickyNotes: 'metabriz_sticky_notes_v2',
   legacyNotes: 'metabriz_important_notes_v1',
   profilePhoto: 'metabriz_profile_photo_v1',
@@ -100,15 +89,6 @@ function getDefaultMetrics(): DailyReportMetrics {
   };
 }
 
-const DEFAULT_BATCHES: IdBatch[] = [
-  { id: 'firefox', name: 'Firefox ID', live: 16, total: 24 },
-  { id: 'atik', name: 'Atik ID', live: 3, total: 8 },
-  { id: 'math1969', name: 'math1969@ ID', live: 3, total: 5 },
-  { id: '780780', name: '780780 ID', live: 1, total: 2 },
-  { id: 'pikka', name: 'Pikka ID', live: 1, total: 1 },
-  { id: 'email-id', name: 'Email ID', live: 0, total: 2 },
-];
-
 const DEFAULT_STICKY_NOTES: StickyNoteItem[] = [
   {
     id: 'note-1',
@@ -117,7 +97,7 @@ const DEFAULT_STICKY_NOTES: StickyNoteItem[] = [
   },
   {
     id: 'note-2',
-    text: 'Verify Atik & math1969@ ID sets after daily posting.',
+    text: 'Verify warmup and active ID status after daily marketplace posting.',
     createdAt: 'Pinned',
   },
 ];
@@ -238,21 +218,7 @@ function resizeImageToDataUrl(file: File, maxSize = 256): Promise<string> {
   });
 }
 
-const TRACKED_BATCH_DEFINITIONS: {
-  id: string;
-  name: string;
-  regex: RegExp;
-}[] = [
-  { id: 'firefox', name: 'Firefox ID', regex: /\bfirefox\s*id\b/i },
-  { id: 'atik', name: 'Atik ID', regex: /\batik\s*id\b/i },
-  { id: 'math1969', name: 'math1969@ ID', regex: /\bmath1969\s*@?\s*id\b/i },
-  { id: '780780', name: '780780 ID', regex: /\b780780\s*id\b/i },
-  { id: 'pikka', name: 'Pikka ID', regex: /\bpikka\s*id\b/i },
-  { id: 'email-id', name: 'Email ID', regex: /\bemail\s*id\b/i },
-];
 
-const SENSITIVE_CELL_PATTERN =
-  /\b(password|pass|cookie|cookies|2fa|two[- ]?factor|secret|token|auth\s*key|recovery|backup\s*code)\b/i;
 
 const US_STATE_NAMES = [
   'alabama',
@@ -430,60 +396,33 @@ function parseDelimitedRows(rawText: string): string[][] {
   return rows;
 }
 
-function isSensitiveDataCell(cell: string): boolean {
-  if (!cell) return false;
-  if (SENSITIVE_CELL_PATTERN.test(cell)) return true;
-  if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(cell)) return true;
-  if (/^\s*e-?mail(\s+address)?\s*$/i.test(cell)) return true;
-  return false;
-}
-
-interface TableColumnMap {
-  emailIdCol: number;
-  stateCol: number;
-  idStatusCol: number;
-  postStatusCol: number;
-  tPostCol: number;
-}
-
 function isStateHeaderCell(cell: string): boolean {
   const lower = cell.toLowerCase().trim();
   return /^(?:us\s*)?states?$/.test(lower);
 }
 
-function detectTableColumnMap(cells: string[]): TableColumnMap | null {
-  let emailIdCol = -1;
-  let stateCol = -1;
-  let idStatusCol = -1;
-  let postStatusCol = -1;
-  let tPostCol = -1;
+function isTPostHeaderCell(cell: string): boolean {
+  const lower = cell.toLowerCase().trim();
+  return /^(?:t\.?\s*posts?|total\s*posts?|মোট\s*পোস্ট)$/iu.test(lower);
+}
 
-  for (let i = 0; i < cells.length; i++) {
-    const lower = cells[i].toLowerCase().trim();
-    if (!lower) continue;
-    if (isStateHeaderCell(lower) && stateCol === -1) {
-      stateCol = i;
-    } else if (/^id\s*status$/.test(lower) && idStatusCol === -1) {
-      idStatusCol = i;
-    } else if (/^post\s*status$/.test(lower) && postStatusCol === -1) {
-      postStatusCol = i;
-    } else if (/^(?:t\.?\s*posts?|total\s*posts?|মোট\s*পোস্ট)$/iu.test(lower) && tPostCol === -1) {
-      tPostCol = i;
-    } else if (
-      emailIdCol === -1 &&
-      (/^(?:email(?:\s*\/\s*id)?|e-?mail(?:\s*id)?|id\s*\/\s*email|fb\s*id|uid|account|profile\s*id|^id$)$/i.test(
-        lower
-      ) ||
-        (lower.includes('email') && !lower.includes('status')))
+function isIgnoredHeaderRow(row: string[]): boolean {
+  for (const cell of row) {
+    const trimmed = cell.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+
+    if (
+      (/(?:^|\b)states(?:\b|$)/i.test(lower) && !/united\s+states/i.test(lower)) ||
+      /\bpost\s*status\b/i.test(lower) ||
+      /\bid\s*status\b/i.test(lower) ||
+      /\bgrand\s*total\b/i.test(lower) ||
+      /মোট\s*id/iu.test(trimmed)
     ) {
-      emailIdCol = i;
+      return true;
     }
   }
-
-  if (stateCol !== -1 && (idStatusCol !== -1 || postStatusCol !== -1)) {
-    return { emailIdCol, stateCol, idStatusCol, postStatusCol, tPostCol };
-  }
-  return null;
+  return false;
 }
 
 function detectTableSplitIndex(rows: string[][]): number {
@@ -510,213 +449,128 @@ function detectTableSplitIndex(rows: string[][]): number {
     }
   }
 
-  // Left table: columns 0-10; Col 11 separator; Right table: columns 12-22
+  // Left table: columns 0-10 (K = 10); Col 11 separator; Right table: columns 12-22 (W = 22)
   return maxCols > 11 ? 11 : -1;
 }
 
-function detectBatchIdInSlice(cells: string[]): string | null {
-  for (const cell of cells) {
-    if (!cell || isSensitiveDataCell(cell)) continue;
-    for (const def of TRACKED_BATCH_DEFINITIONS) {
-      if (def.regex.test(cell)) return def.id;
-    }
-  }
-  return null;
+interface CellStatusClassification {
+  isLive: boolean;
+  isWarmup: boolean;
+  isDead: boolean;
+  isDlSubmit: boolean;
 }
 
-function hasEmailOrNumericId(
-  cells: string[],
-  colMap: TableColumnMap
-): boolean {
-  if (colMap.emailIdCol >= 0) {
-    const val = (cells[colMap.emailIdCol] ?? '').trim();
-    if (val && (/@/.test(val) || /\d{5,}/.test(val))) {
-      return true;
-    }
+function classifyCellStatus(cell: string): CellStatusClassification {
+  const normalized = cell.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!normalized) {
+    return { isLive: false, isWarmup: false, isDead: false, isDlSubmit: false };
   }
 
-  // Fallback check across non-status/non-state/non-post columns (skipping 1-3 digit SL numbers at index 0)
+  return {
+    isLive: normalized === 'post live id' || normalized === 'live id',
+    isWarmup: normalized === 'no post live id' || normalized === 'new id',
+    isDead: normalized === 'disable' || normalized === 'video selfie',
+    isDlSubmit: normalized.includes('dl submit'),
+  };
+}
+
+function isSliceValidDataRow(cells: string[]): boolean {
   for (let i = 0; i < cells.length; i++) {
-    if (
-      i === colMap.stateCol ||
-      i === colMap.idStatusCol ||
-      i === colMap.postStatusCol ||
-      i === colMap.tPostCol
-    ) {
-      continue;
-    }
     const val = (cells[i] ?? '').trim();
     if (!val) continue;
-    if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(val)) return true;
-    if (i > 0 && /^\d{6,}$/.test(val)) return true;
+    const status = classifyCellStatus(val);
+    if (status.isLive || status.isWarmup || status.isDead || status.isDlSubmit) {
+      return true;
+    }
+    if (isValidUsState(val)) {
+      return true;
+    }
+    if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(val)) {
+      return true;
+    }
+    if (i > 0 && /^\d{6,}$/.test(val)) {
+      return true;
+    }
   }
   return false;
 }
 
-function isSummaryBannerSlice(cells: string[]): boolean {
-  const joined = cells.filter(Boolean).join(' ');
-  if (!joined) return false;
-  // Ignore top summary banner rows (unless it is solely a batch section header)
-  const hasBannerKeys = /মোট\s*ID\s*[:：]|মোট\s*পোস্ট\s*[:：]/iu.test(joined);
-  const hasBatchName = TRACKED_BATCH_DEFINITIONS.some((def) => def.regex.test(joined));
-  return hasBannerKeys && !hasBatchName;
-}
-
 function parseNumericPostCount(cell: string): number {
-  if (!cell) return 0;
-  const match = cell.match(/\d+/);
-  if (!match) return 0;
-  return Math.max(0, parseInt(match[0], 10));
+  const trimmed = (cell ?? '').trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) return 0;
+  return Math.max(0, parseInt(trimmed, 10));
 }
 
-function analyzeRowsByTableSection(
-  rows: string[][],
-  currentBatches: IdBatch[]
-): {
+function analyzeSheetRowsOverall(rows: string[][]): {
   totalValidRows: number;
   liveCount: number;
   warmupCount: number;
   dlSubmittedCount: number;
   deadCount: number;
   marketplacePostsSum: number;
-  batches: IdBatch[];
-  matchedBatchCount: number;
 } | null {
   const splitIdx = detectTableSplitIndex(rows);
 
-  const sideState: Record<
-    'left' | 'right',
-    { colMap: TableColumnMap | null; currentBatchId: string | null }
-  > = {
-    left: { colMap: null, currentBatchId: null },
-    right: { colMap: null, currentBatchId: null },
-  };
+  // Default T. Post columns: K (index 10) and W (index 22), or detected dynamically from T. Post headers
+  let leftTPostCol = splitIdx === -1 ? -1 : 10;
+  let rightTPostCol = splitIdx === -1 ? -1 : 22;
 
-  let totalValidRows = 0;
   let liveCount = 0;
   let warmupCount = 0;
   let dlSubmittedCount = 0;
   let deadCount = 0;
   let marketplacePostsSum = 0;
 
-  const batchStats = new Map<
-    string,
-    { live: number; warmup: number; dead: number; total: number }
-  >();
-  const batchSeen = new Set<string>();
+  for (const row of rows) {
+    if (!row.some(Boolean)) continue;
 
-  const processSlice = (side: 'left' | 'right', cells: string[]) => {
-    if (cells.length === 0 || !cells.some(Boolean)) return;
-
-    // 0. Completely ignore top summary banner rows
-    if (isSummaryBannerSlice(cells)) return;
-
-    // 1. Detect column headers (Email/ID, States, ID Status, Post Status, T. Post)
-    const detectedCols = detectTableColumnMap(cells);
-    if (detectedCols) {
-      sideState[side].colMap = detectedCols;
-      return;
-    }
-
-    const state = sideState[side];
-
-    // 2. Check if this slice is a batch section header (Atik ID, Firefox ID, 780780 ID, math1969@ ID, Pikka ID, Email ID)
-    const foundBatchId = detectBatchIdInSlice(cells);
-    if (foundBatchId) {
-      const stateValInBatch = state.colMap && state.colMap.stateCol >= 0 ? (cells[state.colMap.stateCol] ?? '') : '';
-      const hasIdentityInBatch = state.colMap ? hasEmailOrNumericId(cells, state.colMap) : false;
-      if (!isValidUsState(stateValInBatch) && !hasIdentityInBatch) {
-        state.currentBatchId = foundBatchId;
-        batchSeen.add(foundBatchId);
-        return;
-      }
-    }
-
-    // 3. Evaluate valid ID record using active side colMap
-    if (state.colMap) {
-      const { stateCol, idStatusCol, postStatusCol, tPostCol } = state.colMap;
-      const stateVal = stateCol >= 0 ? (cells[stateCol] ?? '') : '';
-      const idStatusVal = idStatusCol >= 0 ? (cells[idStatusCol] ?? '') : '';
-      const postStatusVal = postStatusCol >= 0 ? (cells[postStatusCol] ?? '') : '';
-      const tPostVal = tPostCol >= 0 ? (cells[tPostCol] ?? '') : '';
-
-      const validState = isValidUsState(stateVal);
-      const validIdentity = hasEmailOrNumericId(cells, state.colMap);
-
-      if (validState || validIdentity) {
-        totalValidRows += 1;
-
-        const isNoPost = /no\s*post/i.test(idStatusVal);
-        const isDead =
-          /disable|video\s*selfie/i.test(idStatusVal) || /id\s*gone/i.test(postStatusVal);
-        const isLive =
-          (/(?:post\s*)?live\s*id\b|\bpost\s*live\b/i.test(idStatusVal) ||
-            /^live$/i.test(idStatusVal.trim())) &&
-          !isNoPost &&
-          !isDead;
-        const isWarmup =
-          (/no\s*post\s*live\s*id|\bnew\s*id\b/i.test(idStatusVal) || isNoPost) && !isDead;
-        const isDlSubmit =
-          /dl\s*submit/i.test(postStatusVal) || /dl\s*submit/i.test(idStatusVal);
-
-        if (isLive) liveCount += 1;
-        if (isWarmup) warmupCount += 1;
-        if (isDlSubmit) dlSubmittedCount += 1;
-        if (isDead) deadCount += 1;
-
-        marketplacePostsSum += parseNumericPostCount(tPostVal);
-
-        if (state.currentBatchId) {
-          const prev = batchStats.get(state.currentBatchId) ?? {
-            live: 0,
-            warmup: 0,
-            dead: 0,
-            total: 0,
-          };
-          batchStats.set(state.currentBatchId, {
-            live: prev.live + (isLive ? 1 : 0),
-            warmup: prev.warmup + (isWarmup ? 1 : 0),
-            dead: prev.dead + (isDead ? 1 : 0),
-            total: prev.total + 1,
-          });
+    // Detect T. Post header columns before ignoring header rows
+    for (let i = 0; i < row.length; i++) {
+      if (isTPostHeaderCell(row[i])) {
+        if (splitIdx === -1 || i < splitIdx) {
+          leftTPostCol = i;
+        } else if (i > splitIdx) {
+          rightTPostCol = i;
         }
       }
     }
-  };
 
-  for (const row of rows) {
+    // Ignore all header / summary rows ("States", "Post Status", "ID Status", "Grand Total", "মোট ID")
+    if (isIgnoredHeaderRow(row)) {
+      continue;
+    }
+
+    // Scan every cell in the row for exact status phrases
+    for (const cell of row) {
+      const status = classifyCellStatus(cell);
+      if (status.isLive) liveCount += 1;
+      if (status.isWarmup) warmupCount += 1;
+      if (status.isDead) deadCount += 1;
+      if (status.isDlSubmit) dlSubmittedCount += 1;
+    }
+
+    // Sum T. Post columns (cols K & W, indices 10 & 22) for valid data rows only
     if (splitIdx === -1) {
-      processSlice('left', row);
+      if (leftTPostCol >= 0 && leftTPostCol < row.length && isSliceValidDataRow(row)) {
+        marketplacePostsSum += parseNumericPostCount(row[leftTPostCol] ?? '');
+      }
     } else {
-      const leftCells = row.slice(0, splitIdx);
-      const rightCells = row.length > splitIdx + 1 ? row.slice(splitIdx + 1) : [];
-      processSlice('left', leftCells);
-      processSlice('right', rightCells);
+      const leftSlice = row.slice(0, splitIdx);
+      if (leftTPostCol >= 0 && leftTPostCol < splitIdx && isSliceValidDataRow(leftSlice)) {
+        marketplacePostsSum += parseNumericPostCount(row[leftTPostCol] ?? '');
+      }
+
+      const rightSlice = row.length > splitIdx + 1 ? row.slice(splitIdx + 1) : [];
+      if (rightTPostCol > splitIdx && rightTPostCol < row.length && isSliceValidDataRow(rightSlice)) {
+        marketplacePostsSum += parseNumericPostCount(row[rightTPostCol] ?? '');
+      }
     }
   }
 
+  const totalValidRows = liveCount + warmupCount + deadCount;
   if (totalValidRows === 0) {
     return null;
   }
-
-  const updatedBatches: IdBatch[] = TRACKED_BATCH_DEFINITIONS.map((def) => {
-    const counted = batchStats.get(def.id);
-    if (counted && counted.total > 0) {
-      return {
-        id: def.id,
-        name: def.name,
-        live: counted.live,
-        total: counted.total,
-        warmup: counted.warmup,
-        dead: counted.dead,
-      };
-    }
-    if (batchSeen.has(def.id)) {
-      return { id: def.id, name: def.name, live: 0, total: 0, warmup: 0, dead: 0 };
-    }
-    const existing = currentBatches.find((b) => b.id === def.id);
-    return existing ?? { id: def.id, name: def.name, live: 0, total: 1, warmup: 0, dead: 0 };
-  });
 
   return {
     totalValidRows,
@@ -725,16 +579,10 @@ function analyzeRowsByTableSection(
     dlSubmittedCount,
     deadCount,
     marketplacePostsSum,
-    batches: updatedBatches,
-    matchedBatchCount: batchStats.size,
   };
 }
 
-function parseSheetTextToUpdates(
-  rawText: string,
-  currentBatches: IdBatch[]
-): {
-  batches: IdBatch[] | null;
+function parseSheetTextToUpdates(rawText: string): {
   metricsPartial: Partial<DailyReportMetrics> | null;
   deadCount: number | null;
   summary: string;
@@ -743,39 +591,35 @@ function parseSheetTextToUpdates(
 
   if (rows.length === 0) {
     return {
-      batches: null,
       metricsPartial: null,
       deadCount: null,
       summary: 'No rows found to parse in CSV.',
     };
   }
 
-  // Strictly ignore top summary banner and scan every ID row across Left (0-10) & Right (12-22) tables
-  const rowAnalysis = analyzeRowsByTableSection(rows, currentBatches);
-  if (!rowAnalysis) {
+  const analysis = analyzeSheetRowsOverall(rows);
+  if (!analysis) {
     return {
-      batches: null,
       metricsPartial: null,
       deadCount: null,
       summary:
-        'No valid ID rows found in Left (Cols A–K) or Right (Cols M–W) tables. Ensure the CSV has column headers (States, ID Status, Post Status, T. Post) and US State abbreviations or Emails/Numeric IDs.',
+        'No matching ID status cells found ("Post Live ID", "Live ID", "No Post Live ID", "New ID", "Disable", "Video Selfie"). Check your CSV data.',
     };
   }
 
   const metricsPartial: Partial<DailyReportMetrics> = {
-    totalId: rowAnalysis.totalValidRows,
-    usaId: rowAnalysis.totalValidRows,
-    liveId: rowAnalysis.liveCount,
-    warmupId: rowAnalysis.warmupCount,
-    dlSubmitted: rowAnalysis.dlSubmittedCount,
-    marketplacePosts: rowAnalysis.marketplacePostsSum,
+    totalId: analysis.totalValidRows,
+    usaId: analysis.totalValidRows,
+    liveId: analysis.liveCount,
+    warmupId: analysis.warmupCount,
+    dlSubmitted: analysis.dlSubmittedCount,
+    marketplacePosts: analysis.marketplacePostsSum,
   };
 
   return {
-    batches: rowAnalysis.batches,
     metricsPartial,
-    deadCount: rowAnalysis.deadCount,
-    summary: `Synced ${rowAnalysis.totalValidRows} IDs (${rowAnalysis.liveCount} Live · ${rowAnalysis.warmupCount} Warmup · ${rowAnalysis.deadCount} Dead/Disabled · ${rowAnalysis.dlSubmittedCount} DL · ${rowAnalysis.marketplacePostsSum} Posts · ${rowAnalysis.matchedBatchCount} batches).`,
+    deadCount: analysis.deadCount,
+    summary: `Synced ${analysis.totalValidRows} Total IDs (${analysis.liveCount} Live · ${analysis.warmupCount} Warmup · ${analysis.deadCount} Disabled · ${analysis.dlSubmittedCount} DL · ${analysis.marketplacePostsSum} Posts).`,
   };
 }
 
@@ -818,92 +662,48 @@ function HudCircuitLine({ accent = 'cyan' }: { accent?: 'cyan' | 'gold' }) {
   );
 }
 
-/** Mini Progress Bar for Right ID Batch Gauges */
-function BatchMiniProgressBar({
-  name,
-  live,
+/** Unified Overall Fleet Summary Bar */
+function FleetSummaryBar({
+  label,
+  count,
   total,
-  warmup,
-  dead,
-  editing,
-  onChange,
+  pct,
+  colorClass,
+  barGradient,
+  borderClass,
 }: {
-  name: string;
-  live: number;
+  label: string;
+  count: number;
   total: number;
-  warmup?: number;
-  dead?: number;
-  editing: boolean;
-  onChange: (field: 'live' | 'total', val: number) => void;
+  pct: number;
+  colorClass: string;
+  barGradient: string;
+  borderClass: string;
 }) {
-  const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((live / total) * 100))) : 0;
-
-  const barGradient =
-    pct === 100
-      ? 'from-[#00f3ff] via-[#34d399] to-[#ffd700]'
-      : pct >= 70
-      ? 'from-[#00f3ff] to-[#34d399]'
-      : pct >= 45
-      ? 'from-sky-400 to-[#00f3ff]'
-      : pct > 0
-      ? 'from-[#ffd700] to-amber-500'
-      : 'from-slate-500 to-slate-600';
+  const clampedPct = Math.min(100, Math.max(0, pct));
 
   return (
-    <div className="cosmic-capsule py-1.5 space-y-1.5">
+    <div className="cosmic-capsule py-2 space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-100 truncate">{name}</span>
-        <span
-          className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
-            pct === 100 ? 'text-[#ffd700] neon-gold-glow' : 'text-[#00f3ff] neon-cyan-glow'
-          }`}
-        >
-          {live}/{total} ({pct}%)
+        <span className="text-xs font-semibold text-slate-100 truncate">{label}</span>
+        <span className={`font-mono text-xs font-bold tabular-nums shrink-0 ${colorClass}`}>
+          {count}/{total} ({clampedPct}%)
         </span>
       </div>
 
       <div
-        className="w-full h-1.5 rounded-full bg-transparent border border-[#00f3ff]/40 overflow-hidden"
+        className={`w-full h-2 rounded-full bg-transparent border overflow-hidden ${borderClass}`}
         role="progressbar"
-        aria-label={`${name} live ratio`}
-        aria-valuenow={pct}
+        aria-label={label}
+        aria-valuenow={clampedPct}
         aria-valuemin={0}
         aria-valuemax={100}
       >
         <div
           className={`h-full rounded-full bg-gradient-to-r transition-all duration-300 hud-progress-glow ${barGradient}`}
-          style={{ width: `${pct}%` }}
+          style={{ width: `${clampedPct}%` }}
         />
       </div>
-
-      {(warmup !== undefined || dead !== undefined) && !editing && (
-        <div className="flex items-center justify-between font-mono text-[10px] text-slate-300/80 tabular-nums">
-          <span>Warmup: {warmup ?? 0}</span>
-          <span className={(dead ?? 0) > 0 ? 'text-rose-300' : ''}>Dead: {dead ?? 0}</span>
-        </div>
-      )}
-
-      {editing && (
-        <div className="flex items-center justify-end gap-1.5 pt-1">
-          <input
-            type="number"
-            min={0}
-            aria-label={`${name} live count`}
-            value={live}
-            onChange={(e) => onChange('live', parseInt(e.target.value, 10) || 0)}
-            className="w-12 px-1 py-0.5 text-center text-xs font-mono tabular-nums bg-transparent border-0 border-b border-cyan-400/50 text-white focus:outline-none focus:border-cyan-300"
-          />
-          <span className="text-xs text-slate-400">/</span>
-          <input
-            type="number"
-            min={1}
-            aria-label={`${name} total count`}
-            value={total}
-            onChange={(e) => onChange('total', parseInt(e.target.value, 10) || 1)}
-            className="w-12 px-1 py-0.5 text-center text-xs font-mono tabular-nums bg-transparent border-0 border-b border-cyan-400/50 text-white focus:outline-none focus:border-cyan-300"
-          />
-        </div>
-      )}
     </div>
   );
 }
@@ -984,9 +784,6 @@ export default function App() {
   const [metrics, setMetrics] = useState<DailyReportMetrics>(() =>
     safeReadJson<DailyReportMetrics>(STORAGE_KEYS.metrics, getDefaultMetrics())
   );
-  const [batches, setBatches] = useState<IdBatch[]>(() =>
-    safeReadJson<IdBatch[]>(STORAGE_KEYS.batches, DEFAULT_BATCHES)
-  );
   const [stickyNotes, setStickyNotes] = useState<StickyNoteItem[]>(() => readInitialStickyNotes());
   const [newNoteText, setNewNoteText] = useState('');
 
@@ -995,7 +792,6 @@ export default function App() {
     zone: 'EST',
   });
   const [copied, setCopied] = useState(false);
-  const [editingBatches, setEditingBatches] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const [sheetDeadId, setSheetDeadId] = useState<number | null>(() => {
@@ -1021,7 +817,7 @@ export default function App() {
     }
   });
   const [sheetPasteText, setSheetPasteText] = useState<string>(
-    'Atik ID\nSL,Email/ID,States,ID Status,Post Status,T. Post\n1,10008492011,Los Angeles (CA),Post Live ID,Active,4\n2,10008492012,Dallas (TX),No Post Live ID,Warmup,0\n3,10008492013,Miami (FL),Disable,ID Gone,0'
+    'SL,Email/ID,Password,Cookies,2FA,States,ID Status,Post Status,Note,Link,T. Post\n1,10008492011,,,,Los Angeles (CA),Post Live ID,Active,,,4\n2,10008492012,,,,Dallas (TX),No Post Live ID,Warmup,,,0\n3,10008492013,,,,Miami (FL),Disable,ID Gone,,,0'
   );
   const [syncLoading, setSyncLoading] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
@@ -1077,14 +873,6 @@ export default function App() {
       // ignore
     }
   }, [metrics]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.batches, JSON.stringify(batches));
-    } catch {
-      // ignore
-    }
-  }, [batches]);
 
   useEffect(() => {
     try {
@@ -1169,6 +957,16 @@ export default function App() {
     return Math.max(0, metrics.totalId - (metrics.liveId + metrics.warmupId));
   }, [sheetDeadId, metrics.totalId, metrics.liveId, metrics.warmupId]);
 
+  const warmupPercentage = useMemo(() => {
+    if (metrics.totalId <= 0) return 0;
+    return Math.min(100, Math.max(0, Math.round((metrics.warmupId / metrics.totalId) * 100)));
+  }, [metrics.warmupId, metrics.totalId]);
+
+  const deadPercentage = useMemo(() => {
+    if (metrics.totalId <= 0) return 0;
+    return Math.min(100, Math.max(0, Math.round((deadRestrictedIds / metrics.totalId) * 100)));
+  }, [deadRestrictedIds, metrics.totalId]);
+
   const avgPostsPerLiveId = useMemo(() => {
     if (metrics.liveId <= 0) return '0.00';
     return (metrics.marketplacePosts / metrics.liveId).toFixed(2);
@@ -1252,29 +1050,6 @@ export default function App() {
     triggerToast('Metrics Reset', 'Restored default daily office values');
   };
 
-  const handleBatchUpdate = (id: string, field: 'live' | 'total', rawValue: number) => {
-    setBatches((prev) =>
-      prev.map((batch) => {
-        if (batch.id !== id) return batch;
-        const safeVal = Math.max(0, Math.round(rawValue));
-        if (field === 'total') {
-          const nextTotal = Math.max(1, safeVal);
-          return { ...batch, total: nextTotal, live: Math.min(batch.live, nextTotal) };
-        }
-        return { ...batch, live: safeVal };
-      })
-    );
-  };
-
-  const handleApplyBatchesToForm = () => {
-    const totalLiveFromBatches = batches.reduce((sum, b) => sum + b.live, 0);
-    setMetrics((prev) => ({
-      ...prev,
-      liveId: totalLiveFromBatches,
-    }));
-    triggerToast('Batch Totals Applied', `Live ID updated to ${totalLiveFromBatches}`);
-  };
-
   const handleAddStickyNote = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = newNoteText.trim();
@@ -1346,16 +1121,13 @@ export default function App() {
         );
       }
 
-      const result = parseSheetTextToUpdates(csvText, batches);
+      const result = parseSheetTextToUpdates(csvText);
 
-      if (!result.batches && !result.metricsPartial) {
+      if (!result.metricsPartial) {
         setSyncFeedback({ type: 'error', message: result.summary });
       } else {
-        if (result.batches) setBatches(result.batches);
         if (result.deadCount !== null) setSheetDeadId(result.deadCount);
-        if (result.metricsPartial) {
-          setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
-        }
+        setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
         const timestamp = new Date().toLocaleTimeString('en-US', {
           hour: '2-digit',
           minute: '2-digit',
@@ -1383,16 +1155,13 @@ export default function App() {
   };
 
   const handleApplyPastedRows = () => {
-    const result = parseSheetTextToUpdates(sheetPasteText, batches);
-    if (!result.batches && !result.metricsPartial) {
+    const result = parseSheetTextToUpdates(sheetPasteText);
+    if (!result.metricsPartial) {
       setSyncFeedback({ type: 'error', message: result.summary });
       return;
     }
-    if (result.batches) setBatches(result.batches);
     if (result.deadCount !== null) setSheetDeadId(result.deadCount);
-    if (result.metricsPartial) {
-      setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
-    }
+    setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
     const timestamp = new Date().toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
@@ -1431,13 +1200,6 @@ export default function App() {
       // ignore
     }
   };
-
-  const batchTotals = useMemo(() => {
-    return batches.reduce(
-      (acc, b) => ({ live: acc.live + b.live, total: acc.total + b.total }),
-      { live: 0, total: 0 }
-    );
-  }, [batches]);
 
   const displayName = metrics.name.trim() || 'Rahim';
   const initials = displayName.slice(0, 1).toUpperCase();
@@ -1574,7 +1336,7 @@ export default function App() {
                   </div>
                   <div className="font-mono text-[11px] text-slate-300/90 tabular-nums mt-0.5">
                     {sheetDeadId !== null
-                      ? 'Disable / Video Selfie / ID Gone rows'
+                      ? 'Disable / Video Selfie status rows'
                       : `${metrics.totalId} Total − (${metrics.liveId} + ${metrics.warmupId})`}
                   </div>
                 </div>
@@ -1781,44 +1543,65 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right ID Batch Gauges (6 mini progress bars) */}
-            <div className="lg:col-span-4 space-y-2.5">
+            {/* Right Overall Fleet Summary (Combined Sheet Totals) */}
+            <div className="lg:col-span-4 space-y-3">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#00f3ff] neon-cyan-glow">
-                  ID Batch Gauges
+                  OVERALL FLEET SUMMARY
                 </h3>
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleApplyBatchesToForm}
-                    className="hud-action-cyan px-2.5 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                  >
-                    Apply {batchTotals.live} Live
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingBatches((prev) => !prev)}
-                    className="hud-action-cyan inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>{editingBatches ? 'Done' : 'Edit'}</span>
-                  </button>
-                </div>
+                <span className="font-mono text-[11px] font-semibold text-[#ffd700] neon-gold-glow tabular-nums">
+                  {metrics.totalId} Total IDs
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
-                {batches.map((batch) => (
-                  <BatchMiniProgressBar
-                    key={batch.id}
-                    name={batch.name}
-                    live={batch.live}
-                    total={batch.total}
-                    warmup={batch.warmup}
-                    dead={batch.dead}
-                    editing={editingBatches}
-                    onChange={(field, val) => handleBatchUpdate(batch.id, field, val)}
-                  />
-                ))}
+              <div className="space-y-3">
+                <FleetSummaryBar
+                  label="Active Post Live IDs"
+                  count={metrics.liveId}
+                  total={metrics.totalId}
+                  pct={livePercentage}
+                  colorClass="text-emerald-300 drop-shadow-[0_0_8px_rgba(52,211,153,0.75)]"
+                  barGradient="from-emerald-400 to-green-500"
+                  borderClass="border-emerald-400/50"
+                />
+
+                <FleetSummaryBar
+                  label="Warmup / No Post IDs"
+                  count={metrics.warmupId}
+                  total={metrics.totalId}
+                  pct={warmupPercentage}
+                  colorClass="text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.75)]"
+                  barGradient="from-amber-400 to-yellow-500"
+                  borderClass="border-amber-400/50"
+                />
+
+                <FleetSummaryBar
+                  label="Disabled / Restricted IDs"
+                  count={deadRestrictedIds}
+                  total={metrics.totalId}
+                  pct={deadPercentage}
+                  colorClass="text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)]"
+                  barGradient="from-rose-500 to-red-500"
+                  borderClass="border-rose-400/50"
+                />
+
+                {/* Total Marketplace Posts & Avg Posts per Live ID */}
+                <div className="cosmic-capsule py-2 space-y-2 border-t border-[#00f3ff]/25">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-100">
+                      Total Marketplace Posts
+                    </span>
+                    <span className="font-mono text-sm font-bold tabular-nums text-[#00f3ff] neon-cyan-glow">
+                      {metrics.marketplacePosts} Posts
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                    <span className="text-slate-300/90">Avg Posts per Live ID</span>
+                    <span className="font-bold text-[#ffd700] neon-gold-glow">
+                      {avgPostsPerLiveId} / ID
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -2216,7 +1999,7 @@ export default function App() {
                   >
                     Or Paste CSV / Sheet Rows
                   </label>
-                  <span className="text-[11px] text-slate-300">Row-by-row + 6 Batches</span>
+                  <span className="text-[11px] text-slate-300">Combined Sheet Totals</span>
                 </div>
                 <textarea
                   id="sheet-paste-area"
