@@ -48,6 +48,15 @@ interface StickyNoteItem {
   createdAt: string;
 }
 
+interface BatchBreakdownItem {
+  name: string;
+  live: number;
+  warmup: number;
+  dead: number;
+  dlSubmitted: number;
+  total: number;
+}
+
 interface ToastMessage {
   id: number;
   title: string;
@@ -63,6 +72,7 @@ const STORAGE_KEYS = {
   sheetUrl: 'metabriz_google_sheet_url_v1',
   lastSync: 'metabriz_google_sheet_last_sync_v1',
   sheetDeadId: 'metabriz_sheet_dead_id_v1',
+  batchBreakdown: 'metabriz_batch_breakdown_v1',
 };
 
 function formatTodayReportDate(): string {
@@ -242,14 +252,9 @@ function parseDelimitedRows(rawText: string): string[][] {
   const cleanInput = rawText.replace(/^\uFEFF/, '');
   if (!cleanInput.trim()) return [];
 
-  if (cleanInput.includes('\t') && !cleanInput.includes(',')) {
-    return cleanInput
-      .split(/\r?\n/)
-      .map((line) => line.split('\t').map(cleanCsvCell))
-      .filter((row) => row.some(Boolean));
-  }
+  // Prefer tab delimiter when pasted from Google Sheets (Ctrl+A, Ctrl+C), even if cells contain commas
+  const delimiter = cleanInput.includes('\t') ? '\t' : ',';
 
-  // RFC-4180 CSV parser preserving exact column positions and collapsing quoted multi-line cells
   const rows: string[][] = [];
   let currentRow: string[] = [];
   let currentCell = '';
@@ -257,14 +262,16 @@ function parseDelimitedRows(rawText: string): string[][] {
 
   for (let i = 0; i < cleanInput.length; i++) {
     const ch = cleanInput[i];
-    if (ch === '"') {
-      if (inQuotes && cleanInput[i + 1] === '"') {
+    if (ch === '"' && !inQuotes && currentCell === '') {
+      inQuotes = true;
+    } else if (ch === '"' && inQuotes) {
+      if (cleanInput[i + 1] === '"') {
         currentCell += '"';
         i++;
       } else {
-        inQuotes = !inQuotes;
+        inQuotes = false;
       }
-    } else if (ch === ',' && !inQuotes) {
+    } else if (ch === delimiter && !inQuotes) {
       currentRow.push(cleanCsvCell(currentCell));
       currentCell = '';
     } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
@@ -300,60 +307,249 @@ function normalizeStatusCell(cell: string): string {
     .toLowerCase();
 }
 
-function isIgnoredHeaderRow(row: string[]): boolean {
-  for (const cell of row) {
-    const clean = normalizeStatusCell(cell);
-    if (!clean) continue;
+const NON_BATCH_ID_LABELS = new Set([
+  'new id',
+  'live id',
+  'total id',
+  'usa id',
+  'bd id',
+  'warmup id',
+  'dead id',
+  'post live id',
+  'no post live id',
+  'মোট id',
+]);
 
-    if (
-      (/(?:^|\b)states(?:\b|$)/i.test(clean) && !/united\s+states/i.test(clean)) ||
-      clean.includes('post status') ||
-      clean.includes('grand total') ||
-      /মোট\s*id/iu.test(clean)
-    ) {
-      return true;
-    }
+function extractBatchNameFromCell(cell: string): string | null {
+  const trimmed = cell.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+
+  // Primary rule: cell contains "ID |" or "ID|" (e.g., "Atik ID | মোট: 8...", "Firefox ID | মোট: 22...")
+  const pipeMatch = trimmed.match(/^([^|]*?\bid)\s*\|/i);
+  if (pipeMatch && pipeMatch[1]) {
+    return pipeMatch[1].replace(/\s+/g, ' ').trim();
   }
-  return false;
+
+  const idPipeIdx = lower.indexOf('id |');
+  if (idPipeIdx !== -1) {
+    return trimmed.slice(0, idPipeIdx + 2).replace(/\s+/g, ' ').trim();
+  }
+
+  const idCompactIdx = lower.indexOf('id|');
+  if (idCompactIdx !== -1) {
+    return trimmed.slice(0, idCompactIdx + 2).replace(/\s+/g, ' ').trim();
+  }
+
+  return null;
 }
 
-function analyzeSheetRowsOverall(rows: string[][]): {
+function detectBatchBannerInSection(sectionCols: string[]): string | null {
+  for (const cell of sectionCols) {
+    if (!cell) continue;
+    const extracted = extractBatchNameFromCell(cell);
+    if (extracted) return extracted;
+  }
+
+  // Fallback for bare batch banner cells like "780780 ID" or "Pikka ID" when no status/header text exists in the section
+  const nonEmpty = sectionCols.map((c) => c.trim()).filter(Boolean);
+  if (nonEmpty.length === 1) {
+    const candidate = nonEmpty[0];
+    const lower = candidate.toLowerCase();
+    if (
+      !NON_BATCH_ID_LABELS.has(lower) &&
+      /^[a-z0-9@._-]+\s+id$/i.test(candidate)
+    ) {
+      return candidate.replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  return null;
+}
+
+function isSectionHeaderOrSummary(sectionCols: string[]): {
+  isHeader: boolean;
+  idStatusOffset: number | null;
+  postStatusOffset: number | null;
+} {
+  let isHeader = false;
+  let idStatusOffset: number | null = null;
+  let postStatusOffset: number | null = null;
+
+  for (let i = 0; i < sectionCols.length; i++) {
+    const clean = normalizeStatusCell(sectionCols[i]);
+    if (!clean) continue;
+
+    if (clean === 'id status') {
+      isHeader = true;
+      idStatusOffset = i;
+    } else if (clean === 'post status') {
+      isHeader = true;
+      postStatusOffset = i;
+    } else if (
+      (/(?:^|\b)states(?:\b|$)/i.test(clean) && !/united\s+states/i.test(clean)) ||
+      clean.includes('grand total') ||
+      /মোট\s*id/iu.test(clean) ||
+      clean === 'total' ||
+      clean === 'মোট'
+    ) {
+      isHeader = true;
+    }
+  }
+
+  return { isHeader, idStatusOffset, postStatusOffset };
+}
+
+function classifyIdStatus(rawStatus: string): 'warmup' | 'live' | 'dead' | null {
+  const clean = normalizeStatusCell(rawStatus);
+  if (!clean) return null;
+
+  if (clean.includes('no post live') || clean === 'new id') {
+    return 'warmup';
+  }
+  if (clean.includes('post live') || clean === 'live id') {
+    return 'live';
+  }
+  if (
+    clean.includes('disable') ||
+    clean.includes('video selfie') ||
+    clean.includes('password incorrect') ||
+    clean.includes('gone')
+  ) {
+    return 'dead';
+  }
+  return null;
+}
+
+function analyzeSheetRowsWithBatches(rows: string[][]): {
   totalValidRows: number;
   liveCount: number;
   warmupCount: number;
   dlSubmittedCount: number;
   deadCount: number;
+  batches: BatchBreakdownItem[];
 } | null {
+  let leftBatch = '';
+  let rightBatch = '';
+
+  // Default column indices for Left Table (0–10) and Right Table (12–22)
+  let leftPostStatusIdx = 4;
+  let leftIdStatusIdx = 5;
+  let rightPostStatusIdx = 16;
+  let rightIdStatusIdx = 17;
+
   let liveCount = 0;
   let warmupCount = 0;
   let dlSubmittedCount = 0;
   let deadCount = 0;
 
+  const batchMap = new Map<string, BatchBreakdownItem>();
+
+  const getOrCreateBatch = (batchName: string): BatchBreakdownItem => {
+    const existing = batchMap.get(batchName);
+    if (existing) return existing;
+    const created: BatchBreakdownItem = {
+      name: batchName,
+      live: 0,
+      warmup: 0,
+      dead: 0,
+      dlSubmitted: 0,
+      total: 0,
+    };
+    batchMap.set(batchName, created);
+    return created;
+  };
+
   for (const row of rows) {
     if (!row.some(Boolean)) continue;
 
-    // Skip header / summary rows ("States", "Post Status", "Grand Total", "মোট ID")
-    if (isIgnoredHeaderRow(row)) {
-      continue;
+    // --- LEFT TABLE (columns 0–10) ---
+    const leftCols = row.slice(0, 11);
+    if (leftCols.some(Boolean)) {
+      const detectedLeftBatch = detectBatchBannerInSection(leftCols);
+      if (detectedLeftBatch) {
+        leftBatch = detectedLeftBatch;
+        getOrCreateBatch(leftBatch);
+      } else {
+        const leftHeader = isSectionHeaderOrSummary(leftCols);
+        if (leftHeader.isHeader) {
+          if (leftHeader.idStatusOffset !== null) leftIdStatusIdx = leftHeader.idStatusOffset;
+          if (leftHeader.postStatusOffset !== null) leftPostStatusIdx = leftHeader.postStatusOffset;
+        } else {
+          const idStatusCell = row[leftIdStatusIdx] ?? '';
+          const postStatusCell = row[leftPostStatusIdx] ?? '';
+          const statusKind = classifyIdStatus(idStatusCell);
+          const hasDlSubmit = normalizeStatusCell(postStatusCell).includes('dl submit');
+
+          if (statusKind !== null || hasDlSubmit) {
+            const targetBatchName = leftBatch || 'Main Batch ID';
+            const batch = getOrCreateBatch(targetBatchName);
+
+            if (statusKind === 'warmup') {
+              warmupCount += 1;
+              batch.warmup += 1;
+              batch.total += 1;
+            } else if (statusKind === 'live') {
+              liveCount += 1;
+              batch.live += 1;
+              batch.total += 1;
+            } else if (statusKind === 'dead') {
+              deadCount += 1;
+              batch.dead += 1;
+              batch.total += 1;
+            }
+
+            if (hasDlSubmit) {
+              dlSubmittedCount += 1;
+              batch.dlSubmitted += 1;
+            }
+          }
+        }
+      }
     }
 
-    // Normalize and scan every cell in the row
-    for (const cell of row) {
-      const clean = cell
-        .replace(/['"✓✔]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase();
-      if (!clean) continue;
+    // --- RIGHT TABLE (columns 12–22) ---
+    const rightCols = row.slice(12, 23);
+    if (rightCols.some(Boolean)) {
+      const detectedRightBatch = detectBatchBannerInSection(rightCols);
+      if (detectedRightBatch) {
+        rightBatch = detectedRightBatch;
+        getOrCreateBatch(rightBatch);
+      } else {
+        const rightHeader = isSectionHeaderOrSummary(rightCols);
+        if (rightHeader.isHeader) {
+          if (rightHeader.idStatusOffset !== null) rightIdStatusIdx = 12 + rightHeader.idStatusOffset;
+          if (rightHeader.postStatusOffset !== null) rightPostStatusIdx = 12 + rightHeader.postStatusOffset;
+        } else {
+          const idStatusCell = row[rightIdStatusIdx] ?? '';
+          const postStatusCell = row[rightPostStatusIdx] ?? '';
+          const statusKind = classifyIdStatus(idStatusCell);
+          const hasDlSubmit = normalizeStatusCell(postStatusCell).includes('dl submit');
 
-      if (clean.includes('no post live id') || clean === 'new id') {
-        warmupCount += 1;
-      } else if (clean.includes('post live id') || clean === 'live id') {
-        liveCount += 1;
-      } else if (clean.includes('disable') || clean.includes('video selfie')) {
-        deadCount += 1;
-      } else if (clean.includes('dl submit')) {
-        dlSubmittedCount += 1;
+          if (statusKind !== null || hasDlSubmit) {
+            const targetBatchName = rightBatch || 'Secondary Batch ID';
+            const batch = getOrCreateBatch(targetBatchName);
+
+            if (statusKind === 'warmup') {
+              warmupCount += 1;
+              batch.warmup += 1;
+              batch.total += 1;
+            } else if (statusKind === 'live') {
+              liveCount += 1;
+              batch.live += 1;
+              batch.total += 1;
+            } else if (statusKind === 'dead') {
+              deadCount += 1;
+              batch.dead += 1;
+              batch.total += 1;
+            }
+
+            if (hasDlSubmit) {
+              dlSubmittedCount += 1;
+              batch.dlSubmitted += 1;
+            }
+          }
+        }
       }
     }
   }
@@ -363,18 +559,22 @@ function analyzeSheetRowsOverall(rows: string[][]): {
     return null;
   }
 
+  const batches = Array.from(batchMap.values()).filter((b) => b.total > 0 || b.dlSubmitted > 0);
+
   return {
     totalValidRows,
     liveCount,
     warmupCount,
     dlSubmittedCount,
     deadCount,
+    batches,
   };
 }
 
 function parseSheetTextToUpdates(rawText: string): {
   metricsPartial: Partial<DailyReportMetrics> | null;
   deadCount: number | null;
+  batches: BatchBreakdownItem[];
   summary: string;
 } {
   const rows = parseDelimitedRows(rawText);
@@ -383,17 +583,19 @@ function parseSheetTextToUpdates(rawText: string): {
     return {
       metricsPartial: null,
       deadCount: null,
-      summary: 'No rows found to parse in CSV.',
+      batches: [],
+      summary: 'No rows found to parse. Paste your Google Sheet (Ctrl+A → Ctrl+C) or CSV data.',
     };
   }
 
-  const analysis = analyzeSheetRowsOverall(rows);
+  const analysis = analyzeSheetRowsWithBatches(rows);
   if (!analysis) {
     return {
       metricsPartial: null,
       deadCount: null,
+      batches: [],
       summary:
-        'No matching ID status cells found ("Post Live ID", "Live ID", "No Post Live ID", "New ID", "Disable", "Video Selfie"). Check your CSV data.',
+        'No matching ID status cells found in Left (col 6 / index 5) or Right (col 18 / index 17). Check for "Post Live", "No Post Live", "Disable", "Video Selfie", "Password Incorrect", or "Gone".',
     };
   }
 
@@ -409,7 +611,8 @@ function parseSheetTextToUpdates(rawText: string): {
   return {
     metricsPartial,
     deadCount: analysis.deadCount,
-    summary: `Synced ${analysis.totalValidRows} Total IDs (${analysis.liveCount} Live · ${analysis.warmupCount} Warmup · ${analysis.deadCount} Disabled · ${analysis.dlSubmittedCount} DL). Posts & Leads kept manual.`,
+    batches: analysis.batches,
+    summary: `Synced ${analysis.totalValidRows} IDs across ${analysis.batches.length} ${analysis.batches.length === 1 ? 'batch' : 'batches'} (${analysis.liveCount} Live · ${analysis.warmupCount} Warmup · ${analysis.deadCount} Dead · ${analysis.dlSubmittedCount} DL). Posts & Leads kept manual.`,
   };
 }
 
@@ -618,6 +821,10 @@ export default function App() {
     return null;
   });
 
+  const [batchBreakdown, setBatchBreakdown] = useState<BatchBreakdownItem[]>(() =>
+    safeReadJson<BatchBreakdownItem[]>(STORAGE_KEYS.batchBreakdown, [])
+  );
+
   // Google Sheet Sync Modal States
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string>(() => {
@@ -627,9 +834,7 @@ export default function App() {
       return '';
     }
   });
-  const [sheetPasteText, setSheetPasteText] = useState<string>(
-    'SL,Email/ID,Password,Cookies,2FA,States,ID Status,Post Status,Note,Link,T. Post\n1,10008492011,,,,Los Angeles (CA),Post Live ID,Active,,,4\n2,10008492012,,,,Dallas (TX),No Post Live ID,Warmup,,,0\n3,10008492013,,,,Miami (FL),Disable,ID Gone,,,0'
-  );
+  const [sheetPasteText, setSheetPasteText] = useState<string>('');
   const [syncLoading, setSyncLoading] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
@@ -701,6 +906,15 @@ export default function App() {
       // ignore
     }
   }, [sheetDeadId]);
+
+  useEffect(() => {
+    try {
+      if (batchBreakdown.length === 0) localStorage.removeItem(STORAGE_KEYS.batchBreakdown);
+      else localStorage.setItem(STORAGE_KEYS.batchBreakdown, JSON.stringify(batchBreakdown));
+    } catch {
+      // ignore
+    }
+  }, [batchBreakdown]);
 
   useEffect(() => {
     const updateClock = () => {
@@ -857,6 +1071,7 @@ export default function App() {
 
   const handleResetDefaults = () => {
     setSheetDeadId(null);
+    setBatchBreakdown([]);
     setMetrics(getDefaultMetrics());
     triggerToast('Metrics Reset', 'Restored default daily office values');
   };
@@ -921,6 +1136,7 @@ export default function App() {
         setSyncFeedback({ type: 'error', message: result.summary });
       } else {
         if (result.deadCount !== null) setSheetDeadId(result.deadCount);
+        setBatchBreakdown(result.batches);
         setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
 
         const timestamp = new Date().toLocaleTimeString('en-US', {
@@ -957,6 +1173,7 @@ export default function App() {
       return;
     }
     if (result.deadCount !== null) setSheetDeadId(result.deadCount);
+    setBatchBreakdown(result.batches);
     setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
     const timestamp = new Date().toLocaleTimeString('en-US', {
       hour: '2-digit',
@@ -1339,66 +1556,158 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right Overall Fleet Summary (Combined Sheet Totals) */}
+            {/* Right ID Batch Breakdown Panel */}
             <div className="lg:col-span-4 space-y-3">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#00f3ff] neon-cyan-glow">
-                  OVERALL FLEET SUMMARY
+                  ID BATCH BREAKDOWN
                 </h3>
                 <span className="font-mono text-[11px] font-semibold text-[#ffd700] neon-gold-glow tabular-nums">
-                  {metrics.totalId} Total IDs
+                  {batchBreakdown.length > 0
+                    ? `${batchBreakdown.length} ${batchBreakdown.length === 1 ? 'Batch' : 'Batches'} · ${metrics.totalId} IDs`
+                    : `${metrics.totalId} Total IDs`}
                 </span>
               </div>
 
-              <div className="space-y-3">
-                <FleetSummaryBar
-                  label="Active Post Live IDs"
-                  count={metrics.liveId}
-                  total={metrics.totalId}
-                  pct={livePercentage}
-                  colorClass="text-emerald-300 drop-shadow-[0_0_8px_rgba(52,211,153,0.75)]"
-                  barGradient="from-emerald-400 to-green-500"
-                  borderClass="border-emerald-400/50"
-                />
+              {batchBreakdown.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div className="max-h-[296px] overflow-y-auto cosmic-scroll pr-1 space-y-2">
+                    {batchBreakdown.map((batch) => {
+                      const batchLivePct =
+                        batch.total > 0 ? Math.round((batch.live / batch.total) * 100) : 0;
+                      const liveWidth = batch.total > 0 ? (batch.live / batch.total) * 100 : 0;
+                      const warmupWidth = batch.total > 0 ? (batch.warmup / batch.total) * 100 : 0;
+                      const deadWidth = batch.total > 0 ? (batch.dead / batch.total) * 100 : 0;
 
-                <FleetSummaryBar
-                  label="Warmup / No Post IDs"
-                  count={metrics.warmupId}
-                  total={metrics.totalId}
-                  pct={warmupPercentage}
-                  colorClass="text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.75)]"
-                  barGradient="from-amber-400 to-yellow-500"
-                  borderClass="border-amber-400/50"
-                />
+                      return (
+                        <div
+                          key={batch.name}
+                          className="rounded-xl border border-[#00f3ff]/30 bg-transparent px-3 py-2 space-y-1.5 transition-colors hover:border-[#00f3ff]/65"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-white neon-cyan-glow truncate">
+                              {batch.name}
+                            </span>
+                            <span className="font-mono text-[11px] font-bold tabular-nums text-emerald-300 shrink-0">
+                              {batchLivePct}% Live
+                            </span>
+                          </div>
 
-                <FleetSummaryBar
-                  label="Disabled / Restricted IDs"
-                  count={deadRestrictedIds}
-                  total={metrics.totalId}
-                  pct={deadPercentage}
-                  colorClass="text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)]"
-                  barGradient="from-rose-500 to-red-500"
-                  borderClass="border-rose-400/50"
-                />
+                          <div
+                            className="w-full h-1.5 rounded-full bg-slate-950/60 border border-[#00f3ff]/25 overflow-hidden flex"
+                            role="progressbar"
+                            aria-label={`${batch.name} live ratio`}
+                            aria-valuenow={batchLivePct}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                          >
+                            {liveWidth > 0 && (
+                              <div
+                                className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
+                                style={{ width: `${liveWidth}%` }}
+                              />
+                            )}
+                            {warmupWidth > 0 && (
+                              <div
+                                className="h-full bg-gradient-to-r from-amber-400 to-yellow-400 transition-all duration-300"
+                                style={{ width: `${warmupWidth}%` }}
+                              />
+                            )}
+                            {deadWidth > 0 && (
+                              <div
+                                className="h-full bg-gradient-to-r from-rose-500 to-red-500 transition-all duration-300"
+                                style={{ width: `${deadWidth}%` }}
+                              />
+                            )}
+                          </div>
 
-                {/* Total Marketplace Posts & Avg Posts per Live ID */}
-                <div className="cosmic-capsule py-2 space-y-2 border-t border-[#00f3ff]/25">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-100">
-                      Total Marketplace Posts
-                    </span>
-                    <span className="font-mono text-sm font-bold tabular-nums text-[#00f3ff] neon-cyan-glow">
-                      {metrics.marketplacePosts} Posts
-                    </span>
+                          <div className="font-mono text-[11px] tabular-nums text-slate-200 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                            <span>
+                              Live: <strong className="text-emerald-300">{batch.live}</strong>
+                              <span className="text-slate-500 mx-1">|</span>
+                              Warmup: <strong className="text-amber-300">{batch.warmup}</strong>
+                              <span className="text-slate-500 mx-1">|</span>
+                              Dead: <strong className="text-rose-300">{batch.dead}</strong>
+                            </span>
+                            <span className="font-semibold text-[#ffd700] neon-gold-glow">
+                              (Total: {batch.total})
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
-                    <span className="text-slate-300/90">Avg Posts per Live ID</span>
-                    <span className="font-bold text-[#ffd700] neon-gold-glow">
-                      {avgPostsPerLiveId} / ID
-                    </span>
+
+                  {/* Total Marketplace Posts & Avg Posts per Live ID */}
+                  <div className="cosmic-capsule py-2 space-y-1.5 border-t border-[#00f3ff]/25">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-100">
+                        Total Marketplace Posts
+                      </span>
+                      <span className="font-mono text-sm font-bold tabular-nums text-[#00f3ff] neon-cyan-glow">
+                        {metrics.marketplacePosts} Posts
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                      <span className="text-slate-300/90">Avg Posts per Live ID</span>
+                      <span className="font-bold text-[#ffd700] neon-gold-glow">
+                        {avgPostsPerLiveId} / ID
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-3">
+                  <FleetSummaryBar
+                    label="Active Post Live IDs"
+                    count={metrics.liveId}
+                    total={metrics.totalId}
+                    pct={livePercentage}
+                    colorClass="text-emerald-300 drop-shadow-[0_0_8px_rgba(52,211,153,0.75)]"
+                    barGradient="from-emerald-400 to-green-500"
+                    borderClass="border-emerald-400/50"
+                  />
+
+                  <FleetSummaryBar
+                    label="Warmup / No Post IDs"
+                    count={metrics.warmupId}
+                    total={metrics.totalId}
+                    pct={warmupPercentage}
+                    colorClass="text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.75)]"
+                    barGradient="from-amber-400 to-yellow-500"
+                    borderClass="border-amber-400/50"
+                  />
+
+                  <FleetSummaryBar
+                    label="Disabled / Restricted IDs"
+                    count={deadRestrictedIds}
+                    total={metrics.totalId}
+                    pct={deadPercentage}
+                    colorClass="text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)]"
+                    barGradient="from-rose-500 to-red-500"
+                    borderClass="border-rose-400/50"
+                  />
+
+                  <div className="cosmic-capsule py-2 space-y-2 border-t border-[#00f3ff]/25">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-100">
+                        Total Marketplace Posts
+                      </span>
+                      <span className="font-mono text-sm font-bold tabular-nums text-[#00f3ff] neon-cyan-glow">
+                        {metrics.marketplacePosts} Posts
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                      <span className="text-slate-300/90">
+                        Sync Google Sheet to view individual batch cards
+                      </span>
+                      <span className="font-bold text-[#ffd700] neon-gold-glow shrink-0">
+                        {avgPostsPerLiveId} / ID
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -1730,7 +2039,7 @@ export default function App() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="w-full max-w-lg max-h-[90vh] overflow-y-auto cosmic-scroll cosmic-panel p-6 space-y-5"
+              className="w-full max-w-2xl max-h-[90vh] overflow-y-auto cosmic-scroll rounded-2xl border border-[#00f3ff]/35 bg-[#070d1d]/95 p-6 space-y-5 shadow-[0_0_40px_rgba(0,243,255,0.12)]"
             >
               <div className="space-y-1.5">
                 <div className="flex items-start justify-between gap-4">
@@ -1742,8 +2051,8 @@ export default function App() {
                       </h3>
                       <p className="text-xs text-slate-300">
                         {lastSyncTime
-                          ? `Last synced at ${lastSyncTime} · ID counts synced (Posts & Leads manual)`
-                          : 'Sync ID counts safely (Marketplace Posts & Leads stay manual)'}
+                          ? `Last synced at ${lastSyncTime} · ID counts & batches synced (Posts & Leads manual)`
+                          : 'Paste Google Sheet (Ctrl+A → Ctrl+C) to analyze overall totals & batches'}
                       </p>
                     </div>
                   </div>
@@ -1793,18 +2102,32 @@ export default function App() {
                     htmlFor="sheet-paste-area"
                     className="text-xs font-semibold text-cyan-200"
                   >
-                    Or Paste CSV / Sheet Rows
+                    Paste Google Sheet Data (Ctrl+A → Ctrl+C)
                   </label>
-                  <span className="text-[11px] text-slate-300">ID Counts Only</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[11px] text-slate-300">
+                      Left &amp; Right Tables · Posts &amp; Leads Manual
+                    </span>
+                    {sheetPasteText && (
+                      <button
+                        type="button"
+                        onClick={() => setSheetPasteText('')}
+                        className="text-[11px] font-semibold text-cyan-300 hover:text-white cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <textarea
                   id="sheet-paste-area"
-                  rows={5}
+                  rows={6}
                   value={sheetPasteText}
                   onChange={(e) => setSheetPasteText(e.target.value)}
-                  className="cosmic-input w-full p-2 font-mono text-xs text-slate-100 focus:outline-none"
+                  placeholder="Select all in your Google Sheet (Ctrl+A), copy (Ctrl+C), and paste tab-separated data here..."
+                  className="cosmic-input w-full p-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
                 />
-                <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <button
                     type="button"
                     onClick={handleCopySheetRow}
@@ -1828,26 +2151,50 @@ export default function App() {
                     onClick={handleApplyPastedRows}
                     className="hud-action-cyan inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
                   >
-                    <span>Parse &amp; Sync</span>
+                    <span>Analyze &amp; Sync</span>
                   </button>
                 </div>
               </div>
 
               {syncFeedback && (
-                <div
-                  role="status"
-                  className={`py-2.5 flex items-start gap-2 text-xs font-medium bg-transparent border-b ${
-                    syncFeedback.type === 'success'
-                      ? 'border-emerald-400/60 text-emerald-200'
-                      : 'border-rose-400/60 text-rose-200'
-                  }`}
-                >
-                  {syncFeedback.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  ) : (
-                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-3">
+                  <div
+                    role="status"
+                    className={`py-2.5 flex items-start gap-2 text-xs font-medium bg-transparent border-b ${
+                      syncFeedback.type === 'success'
+                        ? 'border-emerald-400/60 text-emerald-200'
+                        : 'border-rose-400/60 text-rose-200'
+                    }`}
+                  >
+                    {syncFeedback.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    )}
+                    <span>{syncFeedback.message}</span>
+                  </div>
+
+                  {syncFeedback.type === 'success' && batchBreakdown.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {batchBreakdown.map((batch) => (
+                        <div
+                          key={batch.name}
+                          className="rounded-xl border border-[#00f3ff]/25 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums"
+                        >
+                          <span className="font-bold text-white truncate">{batch.name}</span>
+                          <span className="text-slate-200 shrink-0">
+                            <span className="text-emerald-300">{batch.live}L</span>
+                            {' · '}
+                            <span className="text-amber-300">{batch.warmup}W</span>
+                            {' · '}
+                            <span className="text-rose-300">{batch.dead}D</span>
+                            {' '}
+                            <span className="text-[#ffd700]">({batch.total})</span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   )}
-                  <span>{syncFeedback.message}</span>
                 </div>
               )}
             </motion.div>
