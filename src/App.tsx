@@ -599,10 +599,13 @@ function parseSheetTextToUpdates(rawText: string): {
     };
   }
 
-  // Update ONLY ID counts; preserve Marketplace Posts & Leads Generated for manual entry
+  const activeReportTotal = analysis.liveCount + analysis.warmupCount;
+
+  // Update ONLY ID counts; preserve Marketplace Posts & Leads Generated for manual entry.
+  // 1. Total ID & 2. USA ID strictly equal Live ID + Warmup ID (Disabled/Dead excluded from report).
   const metricsPartial: Partial<DailyReportMetrics> = {
-    totalId: analysis.totalValidRows,
-    usaId: analysis.totalValidRows,
+    totalId: activeReportTotal,
+    usaId: activeReportTotal,
     liveId: analysis.liveCount,
     warmupId: analysis.warmupCount,
     dlSubmitted: analysis.dlSubmittedCount,
@@ -612,7 +615,7 @@ function parseSheetTextToUpdates(rawText: string): {
     metricsPartial,
     deadCount: analysis.deadCount,
     batches: analysis.batches,
-    summary: `Synced ${analysis.totalValidRows} IDs across ${analysis.batches.length} ${analysis.batches.length === 1 ? 'batch' : 'batches'} (${analysis.liveCount} Live · ${analysis.warmupCount} Warmup · ${analysis.deadCount} Dead · ${analysis.dlSubmittedCount} DL). Posts & Leads kept manual.`,
+    summary: `Synced ${activeReportTotal} Report IDs (${analysis.liveCount} Live + ${analysis.warmupCount} Warmup; ${analysis.deadCount} Dead excluded from report) across ${analysis.batches.length} ${analysis.batches.length === 1 ? 'batch' : 'batches'} · ${analysis.dlSubmittedCount} DL. Posts & Leads kept manual.`,
   };
 }
 
@@ -795,9 +798,15 @@ export default function App() {
     return 'Active';
   });
 
-  const [metrics, setMetrics] = useState<DailyReportMetrics>(() =>
-    safeReadJson<DailyReportMetrics>(STORAGE_KEYS.metrics, getDefaultMetrics())
-  );
+  const [metrics, setMetrics] = useState<DailyReportMetrics>(() => {
+    const loaded = safeReadJson<DailyReportMetrics>(STORAGE_KEYS.metrics, getDefaultMetrics());
+    const activeTotal = loaded.liveId + loaded.warmupId;
+    return {
+      ...loaded,
+      totalId: activeTotal,
+      usaId: activeTotal,
+    };
+  });
   const [stickyNotes, setStickyNotes] = useState<StickyNoteItem[]>(() => readInitialStickyNotes());
   const [newNoteText, setNewNoteText] = useState('');
 
@@ -987,10 +996,12 @@ export default function App() {
     return Math.min(100, Math.max(0, Math.round((metrics.warmupId / metrics.totalId) * 100)));
   }, [metrics.warmupId, metrics.totalId]);
 
+  const totalTrackedWithDead = metrics.totalId + deadRestrictedIds;
+
   const deadPercentage = useMemo(() => {
-    if (metrics.totalId <= 0) return 0;
-    return Math.min(100, Math.max(0, Math.round((deadRestrictedIds / metrics.totalId) * 100)));
-  }, [deadRestrictedIds, metrics.totalId]);
+    if (totalTrackedWithDead <= 0) return 0;
+    return Math.min(100, Math.max(0, Math.round((deadRestrictedIds / totalTrackedWithDead) * 100)));
+  }, [deadRestrictedIds, totalTrackedWithDead]);
 
   const avgPostsPerLiveId = useMemo(() => {
     if (metrics.liveId <= 0) return '0.00';
@@ -1031,10 +1042,15 @@ export default function App() {
     field: K,
     value: DailyReportMetrics[K]
   ) => {
-    if (field === 'totalId' || field === 'liveId' || field === 'warmupId') {
-      setSheetDeadId(null);
-    }
-    setMetrics((prev) => ({ ...prev, [field]: value }));
+    setMetrics((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === 'liveId' || field === 'warmupId') {
+        const activeTotal = next.liveId + next.warmupId;
+        next.totalId = activeTotal;
+        next.usaId = activeTotal;
+      }
+      return next;
+    });
   };
 
   const copyPlainReportToClipboard = async () => {
@@ -1349,8 +1365,8 @@ export default function App() {
                   </div>
                   <div className="font-mono text-[11px] text-slate-300/90 tabular-nums mt-0.5">
                     {sheetDeadId !== null
-                      ? 'Disable / Video Selfie status rows'
-                      : `${metrics.totalId} Total − (${metrics.liveId} + ${metrics.warmupId})`}
+                      ? 'Personal tracking · Excluded from report'
+                      : 'Excluded from report totals'}
                   </div>
                 </div>
                 <div className="font-mono text-sm font-bold text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)] tabular-nums shrink-0">
@@ -1564,8 +1580,8 @@ export default function App() {
                 </h3>
                 <span className="font-mono text-[11px] font-semibold text-[#ffd700] neon-gold-glow tabular-nums">
                   {batchBreakdown.length > 0
-                    ? `${batchBreakdown.length} ${batchBreakdown.length === 1 ? 'Batch' : 'Batches'} · ${metrics.totalId} IDs`
-                    : `${metrics.totalId} Total IDs`}
+                    ? `${batchBreakdown.length} ${batchBreakdown.length === 1 ? 'Batch' : 'Batches'} · ${totalTrackedWithDead} Tracked`
+                    : `${metrics.totalId} Active IDs`}
                 </span>
               </div>
 
@@ -1681,7 +1697,7 @@ export default function App() {
                   <FleetSummaryBar
                     label="Disabled / Restricted IDs"
                     count={deadRestrictedIds}
-                    total={metrics.totalId}
+                    total={totalTrackedWithDead}
                     pct={deadPercentage}
                     colorClass="text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)]"
                     barGradient="from-rose-500 to-red-500"
