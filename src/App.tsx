@@ -242,7 +242,7 @@ const TRACKED_BATCH_DEFINITIONS: {
 }[] = [
   { id: 'firefox', name: 'Firefox ID', regex: /\bfirefox\s*id\b/i },
   { id: 'atik', name: 'Atik ID', regex: /\batik\s*id\b/i },
-  { id: 'math1969', name: 'math1969@ ID', regex: /math1969@?\s*id\b/i },
+  { id: 'math1969', name: 'math1969@ ID', regex: /\bmath1969\s*@?\s*id\b/i },
   { id: '780780', name: '780780 ID', regex: /\b780780\s*id\b/i },
   { id: 'pikka', name: 'Pikka ID', regex: /\bpikka\s*id\b/i },
   { id: 'email-id', name: 'Email ID', regex: /\bemail\s*id\b/i },
@@ -251,31 +251,79 @@ const TRACKED_BATCH_DEFINITIONS: {
 const SENSITIVE_CELL_PATTERN =
   /\b(password|pass|cookie|cookies|2fa|two[- ]?factor|secret|token|auth\s*key|recovery|backup\s*code)\b/i;
 
-function splitDelimitedLine(line: string): string[] {
-  if (line.includes('\t')) {
-    return line.split('\t').map((c) => c.trim());
+const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+
+function normalizeBengaliDigits(text: string): string {
+  return text.replace(/[০-৯]/g, (ch) => String(BENGALI_DIGITS.indexOf(ch)));
+}
+
+function cleanCsvCell(raw: string): string {
+  if (!raw) return '';
+  const normalized = normalizeBengaliDigits(raw.normalize('NFC'))
+    .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, ' ')
+    .replace(/["']/g, '')
+    // Merge thousands-grouped numbers like "1,057" -> "1057" before stripping remaining commas
+    .replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1')
+    .replace(/,/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return normalized;
+}
+
+function parseDelimitedRows(rawText: string): string[][] {
+  const cleanInput = rawText.replace(/^\uFEFF/, '');
+  if (!cleanInput.trim()) return [];
+
+  // Handle tab-separated clipboard pastes when commas are not the primary delimiter
+  if (cleanInput.includes('\t') && !cleanInput.includes(',')) {
+    return cleanInput
+      .split(/\r?\n/)
+      .map((line) => line.split('\t').map(cleanCsvCell))
+      .filter((row) => row.some(Boolean));
   }
-  const cells: string[] = [];
-  let current = '';
+
+  // RFC-4180 CSV parser that preserves quoted multi-line cells (common in merged Google Sheet headers)
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentCell = '';
   let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
+
+  for (let i = 0; i < cleanInput.length; i++) {
+    const ch = cleanInput[i];
     if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
+      if (inQuotes && cleanInput[i + 1] === '"') {
+        currentCell += '"';
         i++;
       } else {
         inQuotes = !inQuotes;
       }
     } else if (ch === ',' && !inQuotes) {
-      cells.push(current.trim());
-      current = '';
+      currentRow.push(cleanCsvCell(currentCell));
+      currentCell = '';
+    } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (ch === '\r' && cleanInput[i + 1] === '\n') {
+        i++;
+      }
+      currentRow.push(cleanCsvCell(currentCell));
+      if (currentRow.some(Boolean)) {
+        rows.push(currentRow);
+      }
+      currentRow = [];
+      currentCell = '';
+    } else if ((ch === '\n' || ch === '\r') && inQuotes) {
+      // Collapse newlines inside quoted Google Sheet cells into spaces
+      currentCell += ' ';
     } else {
-      current += ch;
+      currentCell += ch;
     }
   }
-  cells.push(current.trim());
-  return cells;
+
+  currentRow.push(cleanCsvCell(currentCell));
+  if (currentRow.some(Boolean)) {
+    rows.push(currentRow);
+  }
+
+  return rows;
 }
 
 function isSensitiveDataCell(cell: string): boolean {
@@ -294,28 +342,47 @@ function extractBatchCountsFromContext(
 ): { live: number; total: number } | null {
   const tryExtractFromString = (text: string): { live: number; total: number } | null => {
     if (!text) return null;
+    const cleaned = cleanCsvCell(text);
+    if (!cleaned) return null;
+
     // Pattern 1: Slash ratio e.g. "(16/24)", "16 / 24", "3/8 Live"
-    const slashMatch = text.match(/(\d+)\s*\/\s*(\d+)/);
+    const slashMatch = cleaned.match(/(\d+)\s*\/\s*(\d+)/);
     if (slashMatch) {
       const live = Math.max(0, Number(slashMatch[1]));
       const total = Math.max(1, Number(slashMatch[2]));
       return { live: Math.min(live, total), total };
     }
 
-    // Pattern 2: Labeled Live & Total counts e.g. "Live: 16, Total: 24" or "Total: 24 | Live: 16"
-    const liveLabeled = text.match(/(?:post\s*)?live\s*[:=\-]?\s*(\d+)/i);
-    const totalLabeled = text.match(/(?:total|মোট)\s*[:=\-]?\s*(\d+)/iu);
-    if (liveLabeled && totalLabeled) {
-      const live = Math.max(0, Number(liveLabeled[1]));
-      const total = Math.max(1, Number(totalLabeled[1]));
-      return { live: Math.min(live, total), total };
+    // Pattern 2: Labeled Total & Live counts e.g. "Atik ID | মোট: 8 | Post Live: 3" or "Total: 22 | Live: 14"
+    const totalMatch = cleaned.match(/(?:total|মোট)(?:\s*id)?\s*[:：=\-]?\s*(\d+)/iu);
+    let liveVal: number | null = null;
+    let noPostVal: number | null = null;
+
+    const liveMatches = cleaned.matchAll(/(no\s+)?(?:post\s*)?live(?:\s*id)?\s*[:：=\-]?\s*(\d+)/giu);
+    for (const m of liveMatches) {
+      const parsed = Math.max(0, Number(m[2]));
+      if (m[1]) {
+        if (noPostVal === null) noPostVal = parsed;
+      } else if (liveVal === null) {
+        liveVal = parsed;
+      }
+    }
+
+    if (totalMatch && liveVal !== null) {
+      const total = Math.max(1, Number(totalMatch[1]));
+      return { live: Math.min(liveVal, total), total };
+    }
+
+    if (totalMatch && noPostVal !== null) {
+      const total = Math.max(1, Number(totalMatch[1]));
+      return { live: Math.max(0, total - noPostVal), total };
     }
 
     return null;
   };
 
   // Prefer extracting from the matched header cell itself first
-  const directMatch = tryExtractFromString(afterAliasText.trim());
+  const directMatch = tryExtractFromString(afterAliasText);
   if (directMatch) return directMatch;
 
   const combined = [afterAliasText, ...followingCells].filter(Boolean).join(' ').trim();
@@ -345,26 +412,22 @@ function parseSheetTextToUpdates(
   metricsPartial: Partial<DailyReportMetrics> | null;
   summary: string;
 } {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const rows = parseDelimitedRows(rawText);
 
-  if (lines.length === 0) {
-    return { batches: null, metricsPartial: null, summary: 'No rows found to parse.' };
+  if (rows.length === 0) {
+    return { batches: null, metricsPartial: null, summary: 'No rows found to parse in CSV.' };
   }
 
   const metricsPartial: Partial<DailyReportMetrics> = {};
   const matchedBatchMap = new Map<string, { live: number; total: number }>();
 
-  for (const line of lines) {
-    const rawCells = splitDelimitedLine(line);
+  for (const rawCells of rows) {
     // Strip any sensitive credential/PII cells before inspecting
     const safeCells = rawCells.map((cell) => (isSensitiveDataCell(cell) ? '' : cell));
     const safeJoinedRow = safeCells.filter(Boolean).join(' ');
     if (!safeJoinedRow) continue;
 
-    // 1. Extract Grand Total Banner values (handles inline or adjacent CSV cells)
+    // 1. Extract Grand Total Banner values (handles inline or merged CSV cells)
     const candidateStrings: string[] = [safeJoinedRow];
     for (let i = 0; i < safeCells.length; i++) {
       if (safeCells[i]) {
@@ -377,28 +440,33 @@ function parseSheetTextToUpdates(
 
     for (const text of candidateStrings) {
       // Total ID & USA ID after "মোট ID:"
-      const totalIdMatch = text.match(/মোট\s*ID\s*[:：\-]?\s*(\d+)/iu);
+      const totalIdMatch = text.match(/মোট\s*ID\s*[:：=\-]?\s*(\d+)/iu);
       if (totalIdMatch && metricsPartial.totalId === undefined) {
         const val = Math.max(0, parseInt(totalIdMatch[1], 10));
         metricsPartial.totalId = val;
         metricsPartial.usaId = val;
       }
 
-      // Live ID after "Post Live:" and Warmup ID after "No Post Live:"
-      const postLiveMatches = text.matchAll(/(no\s+)?post\s*live\s*[:：\-]?\s*(\d+)/giu);
+      // Marketplace Posts after "মোট পোস্ট:"
+      const postsMatch = text.match(/মোট\s*পোস্ট\s*[:：=\-]?\s*(\d+)/iu);
+      if (postsMatch && metricsPartial.marketplacePosts === undefined) {
+        metricsPartial.marketplacePosts = Math.max(0, parseInt(postsMatch[1], 10));
+      }
+
+      // Warmup ID after "No Post Live:" and Grand Total Live ID after "Post Live:"
+      // Skip batch-header "Post Live:" counts unless the row explicitly carries Grand Total markers
+      const isBatchRowWithoutGrandTotal =
+        TRACKED_BATCH_DEFINITIONS.some((def) => def.regex.test(text)) &&
+        !/মোট\s*(?:ID|পোস্ট)|no\s+post\s*live/iu.test(text);
+
+      const postLiveMatches = text.matchAll(/(no\s+)?post\s*live\s*[:：=\-]?\s*(\d+)/giu);
       for (const m of postLiveMatches) {
         const val = Math.max(0, parseInt(m[2], 10));
         if (m[1]) {
           if (metricsPartial.warmupId === undefined) metricsPartial.warmupId = val;
-        } else {
+        } else if (!isBatchRowWithoutGrandTotal) {
           if (metricsPartial.liveId === undefined) metricsPartial.liveId = val;
         }
-      }
-
-      // Marketplace Posts after "মোট পোস্ট:"
-      const postsMatch = text.match(/মোট\s*পোস্ট\s*[:：\-]?\s*(\d+)/iu);
-      if (postsMatch && metricsPartial.marketplacePosts === undefined) {
-        metricsPartial.marketplacePosts = Math.max(0, parseInt(postsMatch[1], 10));
       }
     }
 
@@ -412,9 +480,11 @@ function parseSheetTextToUpdates(
           // Strip the batch alias itself first so digits inside "780780 ID" or "math1969@ ID" are never read as counts
           const afterAlias = cell.replace(def.regex, ' ').trim();
           const following: string[] = [];
-          for (let j = i + 1; j < Math.min(safeCells.length, i + 4); j++) {
+          // Scan ahead across merged empty cells until up to 6 non-empty cells or the next batch header
+          for (let j = i + 1; j < Math.min(safeCells.length, i + 12) && following.length < 6; j++) {
             const nextCell = safeCells[j];
-            if (nextCell && TRACKED_BATCH_DEFINITIONS.some((other) => other.regex.test(nextCell))) {
+            if (!nextCell) continue;
+            if (TRACKED_BATCH_DEFINITIONS.some((other) => other.regex.test(nextCell))) {
               break;
             }
             following.push(nextCell);
@@ -428,14 +498,14 @@ function parseSheetTextToUpdates(
     }
 
     // 3. Support 2-column metric fallback rows (e.g. "BD ID, 0", "DL Submitted, 1")
-    if (safeCells.length >= 2 && safeCells[0]) {
-      const label = safeCells[0];
+    const nonEmptyCells = safeCells.filter(Boolean);
+    if (nonEmptyCells.length === 2) {
+      const label = nonEmptyCells[0];
       const lower = label.toLowerCase();
-      const numVal = Number(safeCells[1]);
+      const numVal = Number(nonEmptyCells[1]);
       if (
         !Number.isNaN(numVal) &&
-        safeCells.length === 2 &&
-        !safeCells[1].includes('/') &&
+        !nonEmptyCells[1].includes('/') &&
         !TRACKED_BATCH_DEFINITIONS.some((d) => d.regex.test(label))
       ) {
         if (lower.includes('total id') && metricsPartial.totalId === undefined) {
@@ -485,14 +555,18 @@ function parseSheetTextToUpdates(
     };
   }
 
-  const parts: string[] = [];
-  if (metricCount > 0) parts.push(`${metricCount} Grand Total field${metricCount > 1 ? 's' : ''}`);
-  if (batchCount > 0) parts.push(`${batchCount} ID batch${batchCount > 1 ? 'es' : ''}`);
+  const syncedItems: string[] = [];
+  if (metricsPartial.totalId !== undefined) syncedItems.push(`Total ${metricsPartial.totalId}`);
+  if (metricsPartial.liveId !== undefined) syncedItems.push(`Live ${metricsPartial.liveId}`);
+  if (metricsPartial.warmupId !== undefined) syncedItems.push(`Warmup ${metricsPartial.warmupId}`);
+  if (metricsPartial.marketplacePosts !== undefined)
+    syncedItems.push(`Posts ${metricsPartial.marketplacePosts}`);
+  if (batchCount > 0) syncedItems.push(`${batchCount} ID batch${batchCount > 1 ? 'es' : ''}`);
 
   return {
     batches: updatedBatches,
     metricsPartial: metricCount > 0 ? metricsPartial : null,
-    summary: `Synced ${parts.join(' and ')} safely (sensitive columns ignored).`,
+    summary: `Synced ${syncedItems.join(' · ')} safely (sensitive columns ignored).`,
   };
 }
 
@@ -995,11 +1069,13 @@ export default function App() {
 
     try {
       let fetchUrl = trimmed;
-      const pubHtmlMatch = trimmed.match(/docs\.google\.com\/spreadsheets\/d\/e\/([a-zA-Z0-9-_]+)\/pubhtml/);
-      if (pubHtmlMatch) {
+      const pubMatch = trimmed.match(
+        /docs\.google\.com\/spreadsheets\/d\/e\/([a-zA-Z0-9-_]+)\/pub(?:html)?/
+      );
+      if (pubMatch) {
         const gidMatch = trimmed.match(/gid=(\d+)/);
         const gidParam = gidMatch ? `&gid=${gidMatch[1]}&single=true` : '';
-        fetchUrl = `https://docs.google.com/spreadsheets/d/e/${pubHtmlMatch[1]}/pub?output=csv${gidParam}`;
+        fetchUrl = `https://docs.google.com/spreadsheets/d/e/${pubMatch[1]}/pub?output=csv${gidParam}`;
       } else {
         const sheetMatch = trimmed.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
         if (sheetMatch && !trimmed.includes('output=csv') && !trimmed.includes('format=csv')) {
@@ -1009,11 +1085,20 @@ export default function App() {
         }
       }
 
-      const response = await fetch(fetchUrl);
+      // Append cache-buster so Fetch Sheet always pulls live Google Sheet values without extra CORS headers
+      const cacheBustedUrl = `${fetchUrl}${fetchUrl.includes('?') ? '&' : '?'}_ts=${Date.now()}`;
+      const response = await fetch(cacheBustedUrl);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status} — Ensure the sheet is published to web as CSV.`);
       }
       const csvText = await response.text();
+      const trimmedPreview = csvText.trim().slice(0, 200).toLowerCase();
+      if (trimmedPreview.startsWith('<!doctype') || trimmedPreview.startsWith('<html')) {
+        throw new Error(
+          'Received an HTML webpage instead of CSV. Use "File → Share → Publish to web → Comma-separated values (.csv)".'
+        );
+      }
+
       const result = parseSheetTextToUpdates(csvText, batches);
 
       if (!result.batches && !result.metricsPartial) {
@@ -1041,7 +1126,7 @@ export default function App() {
         type: 'error',
         message:
           err instanceof Error
-            ? `${err.message} Tip: Use "File → Share → Publish to web (CSV)" or paste banner/batch headers below.`
+            ? `${err.message} (Tip: Publish to web as CSV or paste the sheet rows below.)`
             : 'Failed to fetch Google Sheet CSV.',
       });
     } finally {
@@ -1919,13 +2004,18 @@ export default function App() {
               {syncFeedback && (
                 <div
                   role="status"
-                  className={`py-2 text-xs font-medium bg-transparent border-b ${
+                  className={`py-2.5 flex items-start gap-2 text-xs font-medium bg-transparent border-b ${
                     syncFeedback.type === 'success'
-                      ? 'border-emerald-400/50 text-emerald-200'
-                      : 'border-rose-400/50 text-rose-200'
+                      ? 'border-emerald-400/60 text-emerald-200'
+                      : 'border-rose-400/60 text-rose-200'
                   }`}
                 >
-                  {syncFeedback.message}
+                  {syncFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  )}
+                  <span>{syncFeedback.message}</span>
                 </div>
               )}
             </motion.div>
