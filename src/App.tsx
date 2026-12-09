@@ -73,19 +73,37 @@ const STORAGE_KEYS = {
   lastSync: 'metabriz_google_sheet_last_sync_v1',
   sheetDeadId: 'metabriz_sheet_dead_id_v1',
   batchBreakdown: 'metabriz_batch_breakdown_v1',
+  lastAutoDate: 'metabriz_last_auto_date_v1',
 };
 
-function formatTodayReportDate(): string {
-  const now = new Date();
-  const day = now.getDate();
-  const month = now.toLocaleString('en-US', { month: 'long' });
-  const year = now.getFullYear();
+function formatReportDate(date: Date): string {
+  const day = date.getDate();
+  const month = date.toLocaleString('en-US', { month: 'long' });
+  const year = date.getFullYear();
   return `${day} ${month} ${year}`;
+}
+
+function getTodayReportDate(now = new Date()): string {
+  return formatReportDate(now);
+}
+
+function getYesterdayReportDate(now = new Date()): string {
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  return formatReportDate(y);
+}
+
+function getSmartAutoReportDate(now = new Date()): { dateStr: string; isNightShift: boolean } {
+  const isNightShift = now.getHours() < 8;
+  return {
+    dateStr: isNightShift ? getYesterdayReportDate(now) : getTodayReportDate(now),
+    isNightShift,
+  };
 }
 
 function getDefaultMetrics(): DailyReportMetrics {
   return {
-    date: '10 December 2026',
+    date: getSmartAutoReportDate().dateStr,
     name: 'Rahim',
     totalId: 38,
     usaId: 38,
@@ -801,8 +819,22 @@ export default function App() {
   const [metrics, setMetrics] = useState<DailyReportMetrics>(() => {
     const loaded = safeReadJson<DailyReportMetrics>(STORAGE_KEYS.metrics, getDefaultMetrics());
     const activeTotal = loaded.liveId + loaded.warmupId;
+    const smartDate = getSmartAutoReportDate().dateStr;
+    let resolvedDate = loaded.date || smartDate;
+
+    try {
+      const savedAutoDate = localStorage.getItem(STORAGE_KEYS.lastAutoDate);
+      if (savedAutoDate !== smartDate) {
+        resolvedDate = smartDate;
+        localStorage.setItem(STORAGE_KEYS.lastAutoDate, smartDate);
+      }
+    } catch {
+      resolvedDate = smartDate;
+    }
+
     return {
       ...loaded,
+      date: resolvedDate,
       totalId: activeTotal,
       usaId: activeTotal,
     };
@@ -1205,6 +1237,63 @@ export default function App() {
     triggerToast('Google Sheet Synced', result.summary);
   };
 
+  const handleDirectPasteSync = async () => {
+    try {
+      const clipboardText = await navigator.clipboard.readText();
+      if (!clipboardText || !clipboardText.trim()) {
+        triggerToast('Clipboard Empty', 'Copy your Google Sheet (Ctrl+A → Ctrl+C) first');
+        return;
+      }
+
+      setSheetPasteText(clipboardText);
+      const result = parseSheetTextToUpdates(clipboardText);
+
+      if (!result.metricsPartial) {
+        setSyncFeedback({ type: 'error', message: result.summary });
+        triggerToast('No Sheet Data Found', result.summary);
+        return;
+      }
+
+      if (result.deadCount !== null) setSheetDeadId(result.deadCount);
+      setBatchBreakdown(result.batches);
+      setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
+
+      const timestamp = new Date().toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      setLastSyncTime(timestamp);
+      try {
+        localStorage.setItem(STORAGE_KEYS.lastSync, timestamp);
+      } catch {
+        // ignore
+      }
+
+      setSyncFeedback({ type: 'success', message: result.summary });
+      triggerToast('Clipboard Synced!', result.summary);
+    } catch {
+      setSyncFeedback({
+        type: 'error',
+        message: 'Clipboard access blocked — press Ctrl+V below and click Analyze & Sync.',
+      });
+      setSheetModalOpen(true);
+      triggerToast('Clipboard Permission Needed', 'Paste inside the Sync Google Sheet modal');
+    }
+  };
+
+  const yesterdayDateStr = getYesterdayReportDate();
+  const todayDateStr = getTodayReportDate();
+  const isDateShiftedMinusOneDay = metrics.date.trim() === yesterdayDateStr;
+
+  const handleToggleShiftDate = () => {
+    const nextDate = isDateShiftedMinusOneDay ? todayDateStr : yesterdayDateStr;
+    updateMetric('date', nextDate);
+    triggerToast(
+      isDateShiftedMinusOneDay ? 'Date Restored to Today' : 'Date Shifted (-1d)',
+      nextDate
+    );
+  };
+
   const handleCopySheetRow = async () => {
     const tsvRow = [
       metrics.date,
@@ -1254,8 +1343,8 @@ export default function App() {
             </h1>
           </div>
 
-          {/* Right: Live pulsing neon dot + US EST clock, and luminous Sync Google Sheet button */}
-          <div className="flex items-center gap-4 shrink-0">
+          {/* Right: Live pulsing green dot + US EST clock, Paste & Sync, and Sync Google Sheet button */}
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             <div
               className="cosmic-capsule py-1.5 flex items-center gap-2.5 whitespace-nowrap shrink-0"
               aria-label="Live US EST Digital Clock"
@@ -1272,6 +1361,16 @@ export default function App() {
                 US {nowEst.zone}
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={handleDirectPasteSync}
+              title="Read Google Sheet from clipboard and sync immediately"
+              className="hud-action-emerald inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+            >
+              <span aria-hidden="true">📋</span>
+              <span>Paste &amp; Sync</span>
+            </button>
 
             <button
               type="button"
@@ -1610,7 +1709,7 @@ export default function App() {
                           </div>
 
                           <div
-                            className="w-full h-1.5 rounded-full bg-slate-950/60 border border-[#00f3ff]/25 overflow-hidden flex"
+                            className="w-full h-1.5 rounded-full bg-transparent border border-[#00f3ff]/30 overflow-hidden flex"
                             role="progressbar"
                             aria-label={`${batch.name} live ratio`}
                             aria-valuenow={batchLivePct}
@@ -1764,16 +1863,22 @@ export default function App() {
             >
               {/* Date */}
               <div className="cosmic-input px-1 py-2 flex flex-col justify-between gap-1">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-1.5">
                   <label htmlFor="report-date" className="text-[11px] font-medium text-cyan-200/85">
                     Date
                   </label>
                   <button
                     type="button"
-                    onClick={() => updateMetric('date', formatTodayReportDate())}
-                    className="text-[10px] font-semibold text-cyan-300 hover:underline cursor-pointer"
+                    onClick={handleToggleShiftDate}
+                    title="Toggle between yesterday (-1d night shift) and today"
+                    aria-pressed={isDateShiftedMinusOneDay}
+                    className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      isDateShiftedMinusOneDay
+                        ? 'border-[#ffd700]/75 text-[#ffd700] neon-gold-glow'
+                        : 'border-[#00f3ff]/45 text-cyan-300 hover:border-[#00f3ff] hover:text-white'
+                    }`}
                   >
-                    Today
+                    Shift Date (-1d)
                   </button>
                 </div>
                 <input
@@ -2045,7 +2150,7 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#03060f]/80"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040711]/88"
             role="dialog"
             aria-modal="true"
             aria-labelledby="sheet-sync-title"
@@ -2055,7 +2160,7 @@ export default function App() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="w-full max-w-2xl max-h-[90vh] overflow-y-auto cosmic-scroll rounded-2xl border border-[#00f3ff]/35 bg-[#070d1d]/95 p-6 space-y-5 shadow-[0_0_40px_rgba(0,243,255,0.12)]"
+              className="w-full max-w-2xl max-h-[90vh] overflow-y-auto cosmic-scroll cosmic-panel p-6 space-y-5"
             >
               <div className="space-y-1.5">
                 <div className="flex items-start justify-between gap-4">
