@@ -105,14 +105,14 @@ function getDefaultMetrics(): DailyReportMetrics {
   return {
     date: getSmartAutoReportDate().dateStr,
     name: 'Rahim',
-    totalId: 38,
-    usaId: 38,
+    totalId: 36,
+    usaId: 36,
     bdId: 0,
     warmupId: 14,
     dlSubmitted: 0,
     dlSuccessful: 0,
-    liveId: 24,
-    marketplacePosts: 57,
+    liveId: 22,
+    marketplacePosts: 6,
     leadsGenerated: 0,
   };
 }
@@ -196,25 +196,25 @@ function getConditionMeta(percent: number) {
 function getStatusMeta(status: ExecutiveStatus) {
   if (status === 'Active') {
     return {
-      dotClass: 'bg-[#00f3ff] drop-shadow-[0_0_8px_rgba(0,243,255,0.95)]',
+      dotClass: 'bg-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.95)]',
       pillClass:
-        'border-[#00f3ff]/75 bg-transparent text-[#d8fbff] neon-cyan-glow hover:border-[#00f3ff] drop-shadow-[0_0_8px_rgba(0,243,255,0.55)]',
-      label: 'Active Status',
+        'border-[#00f0ff]/65 bg-transparent text-[#d8fbff] neon-cyan-glow hover:border-[#00f0ff]',
+      label: 'ONLINE // ACTIVE',
     };
   }
   if (status === 'On Break') {
     return {
-      dotClass: 'bg-[#ffd700] drop-shadow-[0_0_8px_rgba(255,215,0,0.95)]',
+      dotClass: 'bg-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.95)]',
       pillClass:
-        'border-[#ffd700]/75 bg-transparent text-[#fef08a] neon-gold-glow hover:border-[#ffd700] drop-shadow-[0_0_8px_rgba(255,215,0,0.5)]',
-      label: 'On Break',
+        'border-amber-400/75 bg-transparent text-amber-200 neon-gold-glow hover:border-amber-300',
+      label: 'ON BREAK',
     };
   }
   return {
     dotClass: 'bg-rose-400 drop-shadow-[0_0_8px_rgba(251,113,133,0.95)]',
     pillClass:
-      'border-rose-400/70 bg-transparent text-rose-200 hover:border-rose-300 drop-shadow-[0_0_7px_rgba(251,113,133,0.5)]',
-    label: 'Offline',
+      'border-rose-400/70 bg-transparent text-rose-200 hover:border-rose-300',
+    label: 'OFFLINE',
   };
 }
 
@@ -658,6 +658,31 @@ function normalizeGoogleSheetCsvUrl(rawUrl: string): string {
   return trimmed;
 }
 
+/** Glowing Cyan & Gold Wireframe Corner Brackets */
+function WireframeCorners({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  const dim = size === 'sm' ? 'w-2 h-2' : 'w-3 h-3';
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute -top-px -left-px ${dim} border-t-[1.5px] border-l-[1.5px] border-[#00f0ff] drop-shadow-[0_0_4px_rgba(0,240,255,0.85)]`}
+      />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute -top-px -right-px ${dim} border-t-[1.5px] border-r-[1.5px] border-amber-300/90 drop-shadow-[0_0_4px_rgba(251,191,36,0.75)]`}
+      />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute -bottom-px -left-px ${dim} border-b-[1.5px] border-l-[1.5px] border-amber-300/90 drop-shadow-[0_0_4px_rgba(251,191,36,0.75)]`}
+      />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute -bottom-px -right-px ${dim} border-b-[1.5px] border-r-[1.5px] border-[#00f0ff] drop-shadow-[0_0_4px_rgba(0,240,255,0.85)]`}
+      />
+    </>
+  );
+}
+
 /** Thin Glowing Robotic HUD Circuit Line Divider for Section Headers */
 function HudCircuitLine({ accent = 'cyan' }: { accent?: 'cyan' | 'gold' }) {
   const nodeColor = accent === 'gold' ? '#ffd700' : '#00f3ff';
@@ -855,6 +880,9 @@ export default function App() {
       if (raw !== null) {
         const parsed = Number(raw);
         if (!Number.isNaN(parsed) && parsed >= 0) return parsed;
+      }
+      if (localStorage.getItem(STORAGE_KEYS.metrics) === null) {
+        return 7;
       }
     } catch {
       // ignore
@@ -1323,41 +1351,48 @@ export default function App() {
   const initials = displayName.slice(0, 1).toUpperCase();
 
   return (
-    <div className="relative min-h-screen text-slate-100 pb-10">
-      {/* 1. Animated Starry Night & Shooting Stars Canvas Background */}
+    <div className="relative min-h-screen text-slate-100 pb-10 hud-text-shadow">
+      {/* 1. Hyper-Realistic Starry Night Sky, Cosmic Nebula & 3D Moon Viewport */}
       <StarryNightCanvas />
 
-      {/* 2. Top Navigation Bar */}
-      <div className="sticky top-0 z-30 pt-3.5 px-4 sm:px-6 lg:px-8">
-        <header className="max-w-[1400px] mx-auto cosmic-panel px-2 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-4">
-          {/* Left: Logo badge "M" and title */}
-          <div className="flex items-center gap-3 min-w-0">
+      {/* 2. Wireframe Top Command Bar */}
+      <div className="sticky top-0 z-30 pt-3 px-4 sm:px-6 lg:px-8">
+        <header className="max-w-[1400px] mx-auto stark-glass-panel rounded-[2px] px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-4">
+          <WireframeCorners size="md" />
+          {/* Left: Circular Glowing "M" Badge, Title & Subtitle */}
+          <div className="flex items-center gap-3.5 min-w-0">
             <div
-              className="w-9 h-9 rounded-xl bg-transparent border border-[#00f3ff]/75 text-[#00f3ff] neon-cyan-glow flex items-center justify-center font-bold text-base shrink-0 drop-shadow-[0_0_8px_rgba(0,243,255,0.65)]"
+              className="w-10 h-10 rounded-full border border-[#00f0ff]/80 bg-transparent text-[#00f3ff] neon-cyan-glow flex items-center justify-center font-bold text-base shrink-0"
               aria-hidden="true"
             >
               M
             </div>
-            <h1 className="text-sm sm:text-base font-bold tracking-[0.08em] text-white neon-cyan-glow truncate">
-              METABRIZ // LEAD GENERATION WORKSPACE
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold tracking-[0.14em] text-white neon-cyan-glow truncate">
+                METABRIZ // FB ID DATABASE
+              </h1>
+              <p className="font-mono text-[10px] sm:text-[11px] font-medium tracking-[0.18em] text-amber-300/90 uppercase truncate">
+                STARK-GRADE LEAD GENERATION TELEMETRY
+              </p>
+            </div>
           </div>
 
-          {/* Right: Live pulsing green dot + US EST clock, Paste & Sync, and Sync Google Sheet button */}
+          {/* Right: Live Pulsing US EST Clock & Glowing Gold "📋 PASTE & SYNC SHEET" Button */}
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <div
-              className="cosmic-capsule py-1.5 flex items-center gap-2.5 whitespace-nowrap shrink-0"
+              className="stark-glass-card rounded-[2px] px-3 py-1.5 flex items-center gap-2.5 whitespace-nowrap shrink-0"
               aria-label="Live US EST Digital Clock"
             >
+              <WireframeCorners size="sm" />
               <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00f3ff] opacity-75" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.95)]" />
               </span>
-              <Clock className="w-3.5 h-3.5 text-[#00f3ff] drop-shadow-[0_0_6px_rgba(0,243,255,0.85)] shrink-0" />
+              <Clock className="w-3.5 h-3.5 text-[#00f3ff] shrink-0" />
               <span className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-white neon-cyan-glow">
                 {nowEst.time || '--:--:-- --'}
               </span>
-              <span className="font-mono text-[11px] font-medium text-[#ffd700] neon-gold-glow">
+              <span className="font-mono text-[11px] font-semibold text-amber-300 neon-gold-glow">
                 US {nowEst.zone}
               </span>
             </div>
@@ -1366,116 +1401,116 @@ export default function App() {
               type="button"
               onClick={handleDirectPasteSync}
               title="Read Google Sheet from clipboard and sync immediately"
-              className="hud-action-emerald inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+              className="stark-gold-btn inline-flex items-center gap-2 px-4 py-2 rounded-[2px] text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
             >
               <span aria-hidden="true">📋</span>
-              <span>Paste &amp; Sync</span>
+              <span>PASTE &amp; SYNC SHEET</span>
             </button>
 
             <button
               type="button"
               onClick={handleOpenSheetSync}
-              className="hud-action-cyan inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00f3ff]"
+              title="Open fallback Google Sheet paste or CSV URL modal"
+              aria-label="Open Google Sheet sync modal"
+              className="hud-action-cyan w-9 h-9 rounded-[2px] border flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00f3ff]"
             >
-              <FileSpreadsheet className="w-4 h-4 shrink-0 text-[#00f3ff]" />
-              <span>Sync Google Sheet</span>
+              <FileSpreadsheet className="w-4 h-4 text-[#00f3ff]" />
             </button>
           </div>
         </header>
       </div>
 
-      {/* Main Workspace Container */}
-      <main className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-8">
-        {/* 3. Hero Section - "RAHIM'S FB DATA PROFILE" */}
+      {/* Main Command Deck Container */}
+      <main className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+        {/* 3. Hero Section ("Rahim Profile") */}
         <section
           aria-labelledby="orbital-core-heading"
-          className="cosmic-panel p-2 sm:p-4 space-y-6"
+          className="stark-glass-panel rounded-[2px] p-4 sm:p-6 space-y-5"
         >
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span
-                  className="inline-block w-2 h-2 rotate-45 border border-[#00f3ff] bg-[#ffd700]/80 drop-shadow-[0_0_6px_rgba(255,215,0,0.9)]"
-                  aria-hidden="true"
-                />
-                <h2
-                  id="orbital-core-heading"
-                  className="font-mono text-base sm:text-xl font-bold tracking-[0.2em] uppercase golden-cyan-shimmer"
-                >
-                  RAHIM&apos;S FB DATA PROFILE
-                </h2>
-              </div>
-              <div className="flex items-center gap-2 text-xs font-medium text-cyan-100">
-                <ConditionIcon className={`w-4 h-4 ${conditionMeta.textClass} drop-shadow-[0_0_6px_rgba(0,243,255,0.65)]`} />
-                <span className={`${conditionMeta.textClass} neon-cyan-glow`}>{conditionMeta.label}</span>
-                <span className="text-[#00f3ff]/60">·</span>
-                <span className="font-mono tabular-nums text-[#ffd700] neon-gold-glow">
-                  {metrics.usaId} USA IDs
-                </span>
-              </div>
+          <WireframeCorners size="md" />
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-1 border-b border-[#00f0ff]/25">
+            <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.16em] uppercase text-cyan-200/90">
+              <ConditionIcon className={`w-4 h-4 ${conditionMeta.textClass}`} />
+              <span className={conditionMeta.textClass}>{conditionMeta.label}</span>
+              <span className="text-cyan-500/60">·</span>
+              <span className="tabular-nums text-amber-300">{metrics.usaId} USA IDS ACTIVE</span>
             </div>
-            <HudCircuitLine accent="gold" />
+            <div className="font-mono text-[11px] tracking-[0.14em] text-slate-300 tabular-nums pr-1">
+              {lastSyncTime ? `LAST SYNC ${lastSyncTime}` : 'READY FOR SHEET SYNC'}
+            </div>
           </div>
 
-          {/* Left Telemetry Stats | Center Orbital Ring | Right ID Batch Gauges */}
+          {/* Left Telemetry Cards | Center Calligraphic Avatar Core | Right Batch Wireframe Cards */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            {/* Left Telemetry Stats */}
-            <div className="lg:col-span-4 space-y-4">
-              {/* Stat 1: Live IDs (%) */}
-              <div className="cosmic-capsule py-2 flex items-center justify-between gap-4 border-b border-[#00f3ff]/25">
+            {/* Left Telemetry Cards (3 Transparent Wireframe Cards) */}
+            <div className="lg:col-span-4 space-y-3">
+              {/* Card 1: Live IDs */}
+              <div className="stark-glass-card rounded-[2px] px-4 py-3 flex items-center justify-between gap-4">
+                <WireframeCorners size="sm" />
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-[#00f3ff] neon-cyan-glow">Active Live IDs</div>
+                  <div className="font-mono text-[10px] tracking-[0.16em] uppercase text-[#00f3ff] neon-cyan-glow">
+                    ACTIVE LIVE FLEET
+                  </div>
                   <div className="font-mono text-base sm:text-lg font-bold tabular-nums text-white mt-0.5">
-                    {metrics.liveId}/{metrics.totalId} Live IDs ({livePercentage}%)
+                    {metrics.liveId} / {metrics.totalId} LIVE IDS ({livePercentage}%)
                   </div>
                   <div className="font-mono text-[11px] text-slate-300/90 tabular-nums mt-0.5">
                     Post Rate: {avgPostsPerLiveId}/ID · {metrics.marketplacePosts} Posts
                   </div>
                 </div>
-                <div className="font-mono text-sm font-bold text-[#00f3ff] neon-cyan-glow tabular-nums shrink-0">
+                <div className="font-mono text-base font-bold text-[#00f3ff] neon-cyan-glow tabular-nums shrink-0">
                   {livePercentage}%
                 </div>
               </div>
 
-              {/* Stat 2: Warmup / No Post */}
-              <div className="cosmic-capsule py-2 flex items-center justify-between gap-4 border-b border-[#00f3ff]/25">
+              {/* Card 2: Warmup / No Post */}
+              <div className="stark-glass-card rounded-[2px] px-4 py-3 flex items-center justify-between gap-4">
+                <WireframeCorners size="sm" />
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-[#ffd700] neon-gold-glow">No Post Live Queue</div>
-                  <div className="font-mono text-base sm:text-lg font-bold tabular-nums text-white mt-0.5">
-                    {metrics.warmupId} Warmup / No Post
+                  <div className="font-mono text-[10px] tracking-[0.16em] uppercase text-amber-300 neon-gold-glow">
+                    WARMUP QUEUE
                   </div>
-                  <div className="text-[11px] text-slate-300/90 mt-0.5">
-                    Aging &amp; warmup profiles
+                  <div className="font-mono text-base sm:text-lg font-bold tabular-nums text-white mt-0.5">
+                    {metrics.warmupId} WARMUP / NO POST
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-300/90 mt-0.5">
+                    Included in report totals
                   </div>
                 </div>
-                <div className="font-mono text-sm font-bold text-[#ffd700] neon-gold-glow tabular-nums shrink-0">
+                <div className="font-mono text-base font-bold text-amber-300 neon-gold-glow tabular-nums shrink-0">
                   {metrics.warmupId}
                 </div>
               </div>
 
-              {/* Stat 3: Dead / Disabled */}
-              <div className="cosmic-capsule py-2 flex items-center justify-between gap-4">
+              {/* Card 3: Disabled */}
+              <div className="stark-glass-card rounded-[2px] px-4 py-3 flex items-center justify-between gap-4">
+                <WireframeCorners size="sm" />
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-rose-300 drop-shadow-[0_0_6px_rgba(251,113,133,0.75)]">
-                    Restricted / Check
+                  <div className="font-mono text-[10px] tracking-[0.16em] uppercase text-rose-300 drop-shadow-[0_0_6px_rgba(251,113,133,0.75)]">
+                    RESTRICTED / DEAD
                   </div>
                   <div className="font-mono text-base sm:text-lg font-bold tabular-nums text-white mt-0.5">
-                    {deadRestrictedIds} Dead / Disabled
+                    {deadRestrictedIds} DISABLED
                   </div>
                   <div className="font-mono text-[11px] text-slate-300/90 tabular-nums mt-0.5">
-                    {sheetDeadId !== null
-                      ? 'Personal tracking · Excluded from report'
-                      : 'Excluded from report totals'}
+                    Excluded from office report totals
                   </div>
                 </div>
-                <div className="font-mono text-sm font-bold text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)] tabular-nums shrink-0">
+                <div className="font-mono text-base font-bold text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)] tabular-nums shrink-0">
                   {deadRestrictedIds}
                 </div>
               </div>
             </div>
 
-            {/* Center Orbital Ring: Robotic AI HUD Reticles, Radar Scanner Arc & Profile Core */}
+            {/* Center Orbital Core: Luxury Calligraphic "Rahim Profile" + Counter-Rotating Cyan & Amber-Gold Rings */}
             <div className="lg:col-span-4 flex flex-col items-center justify-center py-1">
+              <h2
+                id="orbital-core-heading"
+                className="luxury-profile-title text-4xl sm:text-5xl leading-tight px-2 mb-1 text-center select-none"
+              >
+                {displayName} Profile
+              </h2>
+
               <div className="relative w-60 h-60 flex items-center justify-center">
                 <svg
                   viewBox="0 0 260 260"
@@ -1483,48 +1518,43 @@ export default function App() {
                   aria-hidden="true"
                 >
                   <defs>
-                    <linearGradient id="orbitalCyanEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <linearGradient id="orbitalCyanGold" x1="0%" y1="0%" x2="100%" y2="100%">
                       <stop offset="0%" stopColor="#00f3ff" />
-                      <stop offset="55%" stopColor="#34d399" />
-                      <stop offset="100%" stopColor="#ffd700" />
+                      <stop offset="52%" stopColor="#38bdf8" />
+                      <stop offset="100%" stopColor="#fbbf24" />
                     </linearGradient>
                     <linearGradient id="radarScannerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                       <stop offset="0%" stopColor="#00f3ff" stopOpacity="0.95" />
-                      <stop offset="65%" stopColor="#38bdf8" stopOpacity="0.4" />
+                      <stop offset="65%" stopColor="#fbbf24" stopOpacity="0.45" />
                       <stop offset="100%" stopColor="#00f3ff" stopOpacity="0" />
                     </linearGradient>
                   </defs>
 
-                  {/* Precision Robotic Crosshair Ticks (N, E, S, W) */}
+                  {/* Precision Holographic Crosshair Ticks & Corner Brackets */}
                   <g
                     className="hud-reticle-pulse"
                     style={{ filter: 'drop-shadow(0 0 5px rgba(0, 243, 255, 0.85))' }}
                   >
-                    {/* North tick */}
                     <line x1="130" y1="4" x2="130" y2="18" stroke="#00f3ff" strokeWidth="1.5" />
-                    <line x1="126" y1="9" x2="134" y2="9" stroke="#ffd700" strokeWidth="1" />
-                    {/* South tick */}
+                    <line x1="126" y1="9" x2="134" y2="9" stroke="#fbbf24" strokeWidth="1" />
                     <line x1="130" y1="242" x2="130" y2="256" stroke="#00f3ff" strokeWidth="1.5" />
-                    <line x1="126" y1="251" x2="134" y2="251" stroke="#ffd700" strokeWidth="1" />
-                    {/* West circuit stub & tick */}
+                    <line x1="126" y1="251" x2="134" y2="251" stroke="#fbbf24" strokeWidth="1" />
                     <line x1="4" y1="130" x2="19" y2="130" stroke="#00f3ff" strokeWidth="1.5" />
-                    <circle cx="4" cy="130" r="2" fill="#ffd700" />
-                    {/* East circuit stub & tick */}
+                    <circle cx="4" cy="130" r="2" fill="#fbbf24" />
                     <line x1="241" y1="130" x2="256" y2="130" stroke="#00f3ff" strokeWidth="1.5" />
-                    <circle cx="256" cy="130" r="2" fill="#ffd700" />
+                    <circle cx="256" cy="130" r="2" fill="#fbbf24" />
 
-                    {/* Diagonal Robotic HUD Corner Brackets */}
                     <polyline points="26,44 26,26 44,26" fill="none" stroke="rgba(0, 243, 255, 0.72)" strokeWidth="1.3" />
-                    <polyline points="216,26 234,26 234,44" fill="none" stroke="rgba(0, 243, 255, 0.72)" strokeWidth="1.3" />
-                    <polyline points="26,216 26,234 44,234" fill="none" stroke="rgba(0, 243, 255, 0.72)" strokeWidth="1.3" />
+                    <polyline points="216,26 234,26 234,44" fill="none" stroke="rgba(251, 191, 36, 0.72)" strokeWidth="1.3" />
+                    <polyline points="26,216 26,234 44,234" fill="none" stroke="rgba(251, 191, 36, 0.72)" strokeWidth="1.3" />
                     <polyline points="216,234 234,234 234,216" fill="none" stroke="rgba(0, 243, 255, 0.72)" strokeWidth="1.3" />
-                    <circle cx="26" cy="26" r="1.6" fill="#ffd700" />
-                    <circle cx="234" cy="26" r="1.6" fill="#ffd700" />
-                    <circle cx="26" cy="234" r="1.6" fill="#ffd700" />
-                    <circle cx="234" cy="234" r="1.6" fill="#ffd700" />
+                    <circle cx="26" cy="26" r="1.6" fill="#fbbf24" />
+                    <circle cx="234" cy="26" r="1.6" fill="#00f3ff" />
+                    <circle cx="26" cy="234" r="1.6" fill="#00f3ff" />
+                    <circle cx="234" cy="234" r="1.6" fill="#fbbf24" />
                   </g>
 
-                  {/* Animated Radar Scanner Arc (No Solid Fill) */}
+                  {/* Animated Radar Scanner Arc */}
                   <g
                     className="hud-radar-sweep"
                     style={{ filter: 'drop-shadow(0 0 8px rgba(0, 243, 255, 0.85))' }}
@@ -1536,40 +1566,33 @@ export default function App() {
                       strokeWidth="2.2"
                       strokeLinecap="round"
                     />
-                    <path
-                      d="M 130 25 A 105 105 0 0 1 208 61"
-                      fill="none"
-                      stroke="rgba(255, 215, 0, 0.55)"
-                      strokeWidth="1"
-                      strokeDasharray="3 6"
-                    />
                     <circle cx="130" cy="18" r="2.4" fill="#00f3ff" />
                   </g>
 
-                  {/* Outer Dashed Cyan Radar Ring (Clockwise) */}
+                  {/* Outer Cyan Concentric Radar Ring (Clockwise) */}
                   <circle
                     cx="130"
                     cy="130"
-                    r="104"
+                    r="105"
                     fill="none"
-                    stroke="rgba(0, 243, 255, 0.65)"
-                    strokeWidth="1.4"
-                    strokeDasharray="6 8"
+                    stroke="rgba(0, 243, 255, 0.72)"
+                    strokeWidth="1.6"
+                    strokeDasharray="10 6 3 6"
                     className="orbit-spin-cw"
-                    style={{ filter: 'drop-shadow(0 0 6px rgba(0, 243, 255, 0.55))' }}
+                    style={{ filter: 'drop-shadow(0 0 7px rgba(0, 243, 255, 0.6))' }}
                   />
 
-                  {/* Middle Emerald Calibration Tick Ring (Counter-Clockwise) */}
+                  {/* Middle Amber-Gold Holographic Ring (Counter-Clockwise) */}
                   <circle
                     cx="130"
                     cy="130"
                     r="96"
                     fill="none"
-                    stroke="rgba(52, 211, 153, 0.68)"
-                    strokeWidth="2.2"
-                    strokeDasharray="2 10"
+                    stroke="rgba(251, 191, 36, 0.75)"
+                    strokeWidth="2"
+                    strokeDasharray="4 9 14 6"
                     className="orbit-spin-ccw"
-                    style={{ filter: 'drop-shadow(0 0 6px rgba(52, 211, 153, 0.55))' }}
+                    style={{ filter: 'drop-shadow(0 0 7px rgba(251, 191, 36, 0.55))' }}
                   />
 
                   {/* Inner Track Ring */}
@@ -1578,18 +1601,18 @@ export default function App() {
                     cy="130"
                     r={orbitalRadius}
                     fill="none"
-                    stroke="rgba(0, 243, 255, 0.16)"
-                    strokeWidth="6"
+                    stroke="rgba(0, 243, 255, 0.18)"
+                    strokeWidth="5.5"
                   />
 
-                  {/* Live Percentage Glowing Neon-Cyan / Gold Arc */}
+                  {/* Live Percentage Glowing Cyan-Gold Progress Arc */}
                   <motion.circle
                     cx="130"
                     cy="130"
                     r={orbitalRadius}
                     fill="none"
-                    stroke="url(#orbitalCyanEmerald)"
-                    strokeWidth="6"
+                    stroke="url(#orbitalCyanGold)"
+                    strokeWidth="5.5"
                     strokeLinecap="round"
                     strokeDasharray={orbitalCircumference}
                     initial={false}
@@ -1598,7 +1621,7 @@ export default function App() {
                     transform="rotate(-90 130 130)"
                     style={{
                       filter:
-                        'drop-shadow(0 0 10px rgba(0, 243, 255, 0.8)) drop-shadow(0 0 18px rgba(255, 215, 0, 0.3))',
+                        'drop-shadow(0 0 10px rgba(0, 243, 255, 0.85)) drop-shadow(0 0 18px rgba(251, 191, 36, 0.35))',
                     }}
                   />
                 </svg>
@@ -1616,7 +1639,7 @@ export default function App() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   title="Upload profile photo"
-                  className="group relative w-32 h-32 rounded-full overflow-hidden bg-transparent ring-2 ring-[#00f3ff]/70 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#00f3ff] z-10 drop-shadow-[0_0_14px_rgba(0,243,255,0.45)]"
+                  className="group relative w-32 h-32 rounded-full overflow-hidden bg-transparent border border-[#00f0ff]/75 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#00f3ff] z-10"
                 >
                   {profilePhoto ? (
                     <img
@@ -1635,19 +1658,18 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Directly below photo: Name, Role "FB Data", Interactive Status Pill */}
-              <div className="text-center mt-1.5 space-y-1.5">
-                <h3 className="text-xl font-bold tracking-tight text-white neon-cyan-glow">{displayName}</h3>
-                <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#ffd700] neon-gold-glow">
-                  FB Data
+              {/* Underneath Avatar: "RAHIM // FB DATA" & Interactive "● ONLINE // ACTIVE" Status Pill */}
+              <div className="text-center mt-1.5 space-y-2">
+                <p className="font-mono text-xs sm:text-sm font-bold tracking-[0.22em] uppercase text-white neon-cyan-glow">
+                  {displayName.toUpperCase()} // FB DATA
                 </p>
 
-                <div className="flex items-center justify-center gap-2 pt-0.5">
+                <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={handleCycleStatus}
-                    title="Click to toggle Active / On Break / Offline"
-                    className={`inline-flex items-center gap-2 px-3.5 py-1 rounded-full border text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00f3ff] ${statusMeta.pillClass}`}
+                    title="Click to cycle status"
+                    className={`inline-flex items-center gap-2 px-3.5 py-1 rounded-full border font-mono text-[11px] font-bold tracking-[0.12em] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00f3ff] ${statusMeta.pillClass}`}
                   >
                     <span className={`w-2 h-2 rounded-full ${statusMeta.dotClass}`} aria-hidden="true" />
                     <span>{statusMeta.label}</span>
@@ -1671,155 +1693,128 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right ID Batch Breakdown Panel */}
-            <div className="lg:col-span-4 space-y-3">
+            {/* Right Batch Cards (Wireframe Batch Breakdown, shifted slightly down on desktop to leave upper-right sky clear for the 3D Moon) */}
+            <div className="lg:col-span-4 lg:pt-14 space-y-2.5">
               <div className="flex items-center justify-between gap-2 px-0.5">
-                <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#00f3ff] neon-cyan-glow">
+                <h3 className="font-mono text-xs font-bold uppercase tracking-[0.14em] text-[#00f3ff] neon-cyan-glow">
                   ID BATCH BREAKDOWN
                 </h3>
-                <span className="font-mono text-[11px] font-semibold text-[#ffd700] neon-gold-glow tabular-nums">
+                <span className="font-mono text-[11px] font-semibold text-amber-300 neon-gold-glow tabular-nums">
                   {batchBreakdown.length > 0
-                    ? `${batchBreakdown.length} ${batchBreakdown.length === 1 ? 'Batch' : 'Batches'} · ${totalTrackedWithDead} Tracked`
-                    : `${metrics.totalId} Active IDs`}
+                    ? `${batchBreakdown.length} ${batchBreakdown.length === 1 ? 'BATCH' : 'BATCHES'} · ${totalTrackedWithDead} IDS`
+                    : `${metrics.totalId} REPORT IDS`}
                 </span>
               </div>
 
               {batchBreakdown.length > 0 ? (
-                <div className="space-y-2.5">
-                  <div className="max-h-[296px] overflow-y-auto cosmic-scroll pr-1 space-y-2">
-                    {batchBreakdown.map((batch) => {
-                      const batchLivePct =
-                        batch.total > 0 ? Math.round((batch.live / batch.total) * 100) : 0;
-                      const liveWidth = batch.total > 0 ? (batch.live / batch.total) * 100 : 0;
-                      const warmupWidth = batch.total > 0 ? (batch.warmup / batch.total) * 100 : 0;
-                      const deadWidth = batch.total > 0 ? (batch.dead / batch.total) * 100 : 0;
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[320px] overflow-y-auto cosmic-scroll pr-0.5">
+                  {batchBreakdown.map((batch) => {
+                    const batchLivePct =
+                      batch.total > 0 ? Math.round((batch.live / batch.total) * 100) : 0;
+                    const liveWidth = batch.total > 0 ? (batch.live / batch.total) * 100 : 0;
+                    const warmupWidth = batch.total > 0 ? (batch.warmup / batch.total) * 100 : 0;
+                    const deadWidth = batch.total > 0 ? (batch.dead / batch.total) * 100 : 0;
 
-                      return (
-                        <div
-                          key={batch.name}
-                          className="rounded-xl border border-[#00f3ff]/30 bg-transparent px-3 py-2 space-y-1.5 transition-colors hover:border-[#00f3ff]/65"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-white neon-cyan-glow truncate">
-                              {batch.name}
-                            </span>
-                            <span className="font-mono text-[11px] font-bold tabular-nums text-emerald-300 shrink-0">
-                              {batchLivePct}% Live
-                            </span>
-                          </div>
-
-                          <div
-                            className="w-full h-1.5 rounded-full bg-transparent border border-[#00f3ff]/30 overflow-hidden flex"
-                            role="progressbar"
-                            aria-label={`${batch.name} live ratio`}
-                            aria-valuenow={batchLivePct}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                          >
-                            {liveWidth > 0 && (
-                              <div
-                                className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
-                                style={{ width: `${liveWidth}%` }}
-                              />
-                            )}
-                            {warmupWidth > 0 && (
-                              <div
-                                className="h-full bg-gradient-to-r from-amber-400 to-yellow-400 transition-all duration-300"
-                                style={{ width: `${warmupWidth}%` }}
-                              />
-                            )}
-                            {deadWidth > 0 && (
-                              <div
-                                className="h-full bg-gradient-to-r from-rose-500 to-red-500 transition-all duration-300"
-                                style={{ width: `${deadWidth}%` }}
-                              />
-                            )}
-                          </div>
-
-                          <div className="font-mono text-[11px] tabular-nums text-slate-200 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                            <span>
-                              Live: <strong className="text-emerald-300">{batch.live}</strong>
-                              <span className="text-slate-500 mx-1">|</span>
-                              Warmup: <strong className="text-amber-300">{batch.warmup}</strong>
-                              <span className="text-slate-500 mx-1">|</span>
-                              Dead: <strong className="text-rose-300">{batch.dead}</strong>
-                            </span>
-                            <span className="font-semibold text-[#ffd700] neon-gold-glow">
-                              (Total: {batch.total})
-                            </span>
-                          </div>
+                    return (
+                      <div
+                        key={batch.name}
+                        className="stark-glass-card rounded-[2px] px-3 py-2.5 space-y-1.5"
+                      >
+                        <WireframeCorners size="sm" />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white neon-cyan-glow truncate">
+                            {batch.name}
+                          </span>
+                          <span className="font-mono text-[10px] font-bold tabular-nums text-emerald-300 shrink-0">
+                            {batchLivePct}%
+                          </span>
                         </div>
-                      );
-                    })}
-                  </div>
 
-                  {/* Total Marketplace Posts & Avg Posts per Live ID */}
-                  <div className="cosmic-capsule py-2 space-y-1.5 border-t border-[#00f3ff]/25">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-100">
-                        Total Marketplace Posts
-                      </span>
-                      <span className="font-mono text-sm font-bold tabular-nums text-[#00f3ff] neon-cyan-glow">
-                        {metrics.marketplacePosts} Posts
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
-                      <span className="text-slate-300/90">Avg Posts per Live ID</span>
-                      <span className="font-bold text-[#ffd700] neon-gold-glow">
-                        {avgPostsPerLiveId} / ID
-                      </span>
-                    </div>
-                  </div>
+                        <div
+                          className="w-full h-1.5 rounded-full bg-transparent border border-[#00f0ff]/30 overflow-hidden flex"
+                          role="progressbar"
+                          aria-label={`${batch.name} live ratio`}
+                          aria-valuenow={batchLivePct}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          {liveWidth > 0 && (
+                            <div
+                              className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
+                              style={{ width: `${liveWidth}%` }}
+                            />
+                          )}
+                          {warmupWidth > 0 && (
+                            <div
+                              className="h-full bg-gradient-to-r from-amber-400 to-yellow-400 transition-all duration-300"
+                              style={{ width: `${warmupWidth}%` }}
+                            />
+                          )}
+                          {deadWidth > 0 && (
+                            <div
+                              className="h-full bg-gradient-to-r from-rose-500 to-red-500 transition-all duration-300"
+                              style={{ width: `${deadWidth}%` }}
+                            />
+                          )}
+                        </div>
+
+                        <div className="font-mono text-[10px] tabular-nums text-slate-200 flex items-center justify-between gap-1">
+                          <span className="truncate">
+                            L:<strong className="text-emerald-300">{batch.live}</strong>
+                            <span className="text-slate-500 mx-1">|</span>
+                            W:<strong className="text-amber-300">{batch.warmup}</strong>
+                            <span className="text-slate-500 mx-1">|</span>
+                            D:<strong className="text-rose-300">{batch.dead}</strong>
+                          </span>
+                          <span className="font-semibold text-amber-300 shrink-0">
+                            ({batch.total})
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <FleetSummaryBar
-                    label="Active Post Live IDs"
-                    count={metrics.liveId}
-                    total={metrics.totalId}
-                    pct={livePercentage}
-                    colorClass="text-emerald-300 drop-shadow-[0_0_8px_rgba(52,211,153,0.75)]"
-                    barGradient="from-emerald-400 to-green-500"
-                    borderClass="border-emerald-400/50"
-                  />
-
-                  <FleetSummaryBar
-                    label="Warmup / No Post IDs"
-                    count={metrics.warmupId}
-                    total={metrics.totalId}
-                    pct={warmupPercentage}
-                    colorClass="text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.75)]"
-                    barGradient="from-amber-400 to-yellow-500"
-                    borderClass="border-amber-400/50"
-                  />
-
-                  <FleetSummaryBar
-                    label="Disabled / Restricted IDs"
-                    count={deadRestrictedIds}
-                    total={totalTrackedWithDead}
-                    pct={deadPercentage}
-                    colorClass="text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)]"
-                    barGradient="from-rose-500 to-red-500"
-                    borderClass="border-rose-400/50"
-                  />
-
-                  <div className="cosmic-capsule py-2 space-y-2 border-t border-[#00f3ff]/25">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-100">
-                        Total Marketplace Posts
-                      </span>
-                      <span className="font-mono text-sm font-bold tabular-nums text-[#00f3ff] neon-cyan-glow">
-                        {metrics.marketplacePosts} Posts
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
-                      <span className="text-slate-300/90">
-                        Sync Google Sheet to view individual batch cards
-                      </span>
-                      <span className="font-bold text-[#ffd700] neon-gold-glow shrink-0">
-                        {avgPostsPerLiveId} / ID
-                      </span>
-                    </div>
+                <div className="stark-glass-card rounded-[2px] p-4 space-y-3">
+                  <WireframeCorners size="sm" />
+                  <div className="space-y-2.5">
+                    <FleetSummaryBar
+                      label="Active Post Live IDs"
+                      count={metrics.liveId}
+                      total={metrics.totalId}
+                      pct={livePercentage}
+                      colorClass="text-emerald-300"
+                      barGradient="from-emerald-400 to-cyan-400"
+                      borderClass="border-emerald-400/50"
+                    />
+                    <FleetSummaryBar
+                      label="Warmup / No Post IDs"
+                      count={metrics.warmupId}
+                      total={metrics.totalId}
+                      pct={warmupPercentage}
+                      colorClass="text-amber-300"
+                      barGradient="from-amber-400 to-yellow-400"
+                      borderClass="border-amber-400/50"
+                    />
+                    <FleetSummaryBar
+                      label="Disabled / Dead (Personal)"
+                      count={deadRestrictedIds}
+                      total={totalTrackedWithDead}
+                      pct={deadPercentage}
+                      colorClass="text-rose-300"
+                      barGradient="from-rose-500 to-red-500"
+                      borderClass="border-rose-400/50"
+                    />
+                  </div>
+                  <div className="pt-2 border-t border-[#00f0ff]/25 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+                    <span>Paste sheet to view 6 batch cards</span>
+                    <button
+                      type="button"
+                      onClick={handleDirectPasteSync}
+                      className="text-amber-300 hover:text-amber-200 font-semibold cursor-pointer shrink-0"
+                    >
+                      Paste Now →
+                    </button>
                   </div>
                 </div>
               )}
@@ -1827,60 +1822,66 @@ export default function App() {
           </div>
         </section>
 
-        {/* 4. Bottom 3-Column 100% Transparent Floating HUD Sections */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
-          {/* Column 1: Daily Metrics & Input Form */}
+        {/* 4. Bottom 3-Column Wireframe Command Panels */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+          {/* Column 1: 01 // METRICS MATRIX */}
           <section
             aria-labelledby="daily-metrics-heading"
-            className="cosmic-panel p-2 sm:p-4 flex flex-col gap-4"
+            className="stark-glass-panel rounded-[2px] p-4 sm:p-5 flex flex-col gap-4"
           >
+            <WireframeCorners size="md" />
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 id="daily-metrics-heading" className="text-base font-bold text-white neon-cyan-glow">
-                    Daily Metrics &amp; Input Form
+                  <h2
+                    id="daily-metrics-heading"
+                    className="font-mono text-sm sm:text-base font-bold tracking-[0.1em] text-white neon-cyan-glow"
+                  >
+                    01 // METRICS MATRIX
                   </h2>
                   <p className="text-xs text-slate-300/85 mt-0.5">
-                    Live numbers sync automatically with core telemetry
+                    Total &amp; USA ID auto-calc as Live + Warmup
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleResetDefaults}
-                  className="hud-action-cyan inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-[#00f3ff]" />
-                  <span>Reset</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleShiftDate}
+                    title="Toggle between yesterday (-1d night shift) and today"
+                    aria-pressed={isDateShiftedMinusOneDay}
+                    className={`px-2.5 py-1.5 rounded-[2px] border bg-transparent font-mono text-[10px] font-bold tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                      isDateShiftedMinusOneDay
+                        ? 'border-amber-400/85 text-amber-200 neon-gold-glow'
+                        : 'border-[#00f0ff]/50 text-cyan-200 hover:border-[#00f0ff]'
+                    }`}
+                  >
+                    SHIFT DATE (-1D)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetDefaults}
+                    aria-label="Reset metrics"
+                    title="Reset to default metrics"
+                    className="hud-action-cyan inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[2px] border font-mono text-[10px] font-bold tracking-wider cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3 h-3 text-[#00f3ff]" />
+                    <span>RESET</span>
+                  </button>
+                </div>
               </div>
               <HudCircuitLine />
             </div>
 
             <form
               onSubmit={(e) => e.preventDefault()}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1"
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1"
               aria-label="Daily metrics input form"
             >
               {/* Date */}
-              <div className="cosmic-input px-1 py-2 flex flex-col justify-between gap-1">
-                <div className="flex items-center justify-between gap-1.5">
-                  <label htmlFor="report-date" className="text-[11px] font-medium text-cyan-200/85">
-                    Date
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleToggleShiftDate}
-                    title="Toggle between yesterday (-1d night shift) and today"
-                    aria-pressed={isDateShiftedMinusOneDay}
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      isDateShiftedMinusOneDay
-                        ? 'border-[#ffd700]/75 text-[#ffd700] neon-gold-glow'
-                        : 'border-[#00f3ff]/45 text-cyan-300 hover:border-[#00f3ff] hover:text-white'
-                    }`}
-                  >
-                    Shift Date (-1d)
-                  </button>
-                </div>
+              <div className="cosmic-input px-2.5 py-2 flex flex-col justify-between gap-1">
+                <label htmlFor="report-date" className="text-[11px] font-medium text-cyan-200/85">
+                  Date
+                </label>
                 <input
                   id="report-date"
                   type="text"
@@ -1891,7 +1892,7 @@ export default function App() {
               </div>
 
               {/* Name */}
-              <div className="cosmic-input px-1 py-2 flex flex-col justify-between gap-1">
+              <div className="cosmic-input px-2.5 py-2 flex flex-col justify-between gap-1">
                 <label htmlFor="agent-name" className="text-[11px] font-medium text-cyan-200/85">
                   Name
                 </label>
@@ -1963,32 +1964,37 @@ export default function App() {
             </form>
           </section>
 
-          {/* Column 2: Report Output */}
+          {/* Column 2: 02 // ENCRYPTED REPORT */}
           <section
             aria-labelledby="report-output-heading"
-            className="cosmic-panel p-2 sm:p-4 flex flex-col gap-4"
+            className="stark-glass-panel rounded-[2px] p-4 sm:p-5 flex flex-col gap-4"
           >
+            <WireframeCorners size="md" />
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h2 id="report-output-heading" className="text-base font-bold text-white neon-cyan-glow">
-                    Report Output
+                  <h2
+                    id="report-output-heading"
+                    className="font-mono text-sm sm:text-base font-bold tracking-[0.1em] text-white neon-cyan-glow"
+                  >
+                    02 // ENCRYPTED REPORT
                   </h2>
                   <p className="text-xs text-slate-300/85 mt-0.5">
                     Exact plain-text daily office report
                   </p>
                 </div>
-                <span className="font-mono text-[11px] font-medium text-[#ffd700] neon-gold-glow">
-                  Plain Text
+                <span className="font-mono text-[10px] font-semibold tracking-wider text-amber-300 neon-gold-glow">
+                  PLAIN TEXT
                 </span>
               </div>
               <HudCircuitLine accent="gold" />
             </div>
 
-            <div className="cosmic-capsule py-2 flex-1 flex flex-col justify-center">
+            <div className="stark-glass-card rounded-[2px] p-4 flex-1 flex flex-col justify-center">
+              <WireframeCorners size="sm" />
               <pre
                 aria-label="Formatted office report preview"
-                className="font-mono text-[13px] leading-[1.75] text-slate-100 whitespace-pre-wrap select-all tabular-nums"
+                className="font-mono text-[13px] leading-[1.8] text-slate-100 whitespace-pre-wrap select-all tabular-nums"
               >
                 {formattedReport}
               </pre>
@@ -1998,17 +2004,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleCopyReport}
-                className="hud-action-cyan inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00f3ff]"
+                className="hud-action-cyan inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[2px] font-mono text-xs font-bold tracking-wider border whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00f3ff]"
               >
                 {copied ? (
                   <>
-                    <Check className="w-4 h-4 shrink-0 text-[#ffd700]" />
-                    <span>Copied!</span>
+                    <Check className="w-4 h-4 shrink-0 text-amber-300" />
+                    <span>COPIED!</span>
                   </>
                 ) : (
                   <>
                     <ClipboardCopy className="w-4 h-4 shrink-0 text-[#00f3ff]" />
-                    <span>Copy Office Report</span>
+                    <span>COPY REPORT</span>
                   </>
                 )}
               </button>
@@ -2016,47 +2022,52 @@ export default function App() {
               <a
                 href={whatsappDesktopUrl}
                 onClick={handleWhatsAppSend}
-                className="hud-action-emerald inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                className="hud-action-emerald inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[2px] font-mono text-xs font-bold tracking-wider border whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
               >
                 <MessageCircle className="w-4 h-4 shrink-0 text-emerald-300" />
-                <span>Send on WhatsApp</span>
+                <span>SEND WHATSAPP</span>
               </a>
             </div>
           </section>
 
-          {/* Column 3: Quick Sticky Notes */}
+          {/* Column 3: 03 // TACTICAL NOTES */}
           <section
             aria-labelledby="sticky-notes-heading"
-            className="cosmic-panel p-2 sm:p-4 flex flex-col gap-4"
+            className="stark-glass-panel rounded-[2px] p-4 sm:p-5 flex flex-col gap-4"
           >
+            <WireframeCorners size="md" />
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <StickyNote className="w-4 h-4 text-[#00f3ff] drop-shadow-[0_0_6px_rgba(0,243,255,0.85)] shrink-0" />
                   <div>
-                    <h2 id="sticky-notes-heading" className="text-base font-bold text-white neon-cyan-glow">
-                      Quick Sticky Notes
+                    <h2
+                      id="sticky-notes-heading"
+                      className="font-mono text-sm sm:text-base font-bold tracking-[0.1em] text-white neon-cyan-glow"
+                    >
+                      03 // TACTICAL NOTES
                     </h2>
                     <p className="text-xs text-slate-300/85 mt-0.5">
                       Auto-saved to browser localStorage
                     </p>
                   </div>
                 </div>
-                <span className="font-mono text-[11px] font-medium text-[#ffd700] neon-gold-glow shrink-0">
-                  {stickyNotes.length} {stickyNotes.length === 1 ? 'note' : 'notes'}
+                <span className="font-mono text-[11px] font-medium text-amber-300 neon-gold-glow shrink-0">
+                  {stickyNotes.length} {stickyNotes.length === 1 ? 'NOTE' : 'NOTES'}
                 </span>
               </div>
               <HudCircuitLine />
             </div>
 
-            {/* Interactive Transparent Floating Memo List */}
-            <div className="cosmic-scroll flex-1 max-h-[340px] overflow-y-auto pr-1 space-y-2">
+            {/* Interactive Wireframe Memo List */}
+            <div className="cosmic-scroll flex-1 max-h-[340px] overflow-y-auto pr-1 space-y-2.5">
               {stickyNotes.length === 0 ? (
-                <div className="h-full min-h-[160px] bg-transparent flex flex-col items-center justify-center text-center p-5">
+                <div className="h-full min-h-[160px] stark-glass-card rounded-[2px] flex flex-col items-center justify-center text-center p-5">
+                  <WireframeCorners size="sm" />
                   <StickyNote className="w-6 h-6 text-[#00f3ff]/65 mb-2 drop-shadow-[0_0_6px_rgba(0,243,255,0.5)]" />
-                  <p className="text-xs font-medium text-slate-200">No sticky notes pinned</p>
+                  <p className="text-xs font-medium text-slate-200">No tactical notes pinned</p>
                   <p className="text-[11px] text-slate-300/80 mt-1">
-                    Type below and click + Add to save a reminder.
+                    Type below and click + ADD to save a reminder.
                   </p>
                 </div>
               ) : (
@@ -2069,8 +2080,9 @@ export default function App() {
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.94 }}
                       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                      className="cosmic-note-card py-2.5 flex items-start justify-between gap-3"
+                      className="cosmic-note-card rounded-[2px] px-3 py-2.5 flex items-start justify-between gap-3"
                     >
+                      <WireframeCorners size="sm" />
                       <div className="min-w-0 flex-1 space-y-1">
                         <p className="text-xs sm:text-[13px] leading-relaxed text-slate-100 break-words">
                           {note.text}
@@ -2084,7 +2096,7 @@ export default function App() {
                         onClick={() => handleDeleteStickyNote(note.id)}
                         aria-label="Delete sticky note"
                         title="Delete note"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center bg-transparent border border-transparent hover:border-rose-400/50 text-slate-300 hover:text-rose-300 transition-colors cursor-pointer shrink-0"
+                        className="w-7 h-7 rounded-[2px] flex items-center justify-center bg-transparent border border-transparent hover:border-rose-400/50 text-slate-300 hover:text-rose-300 transition-colors cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -2094,22 +2106,22 @@ export default function App() {
               )}
             </div>
 
-            {/* Bottom Input Bar + "+ Add" Button */}
+            {/* Bottom Input Bar + "+ ADD" Button */}
             <form onSubmit={handleAddStickyNote} className="flex items-center gap-2.5 pt-1 mt-auto">
               <input
                 type="text"
                 value={newNoteText}
                 onChange={(e) => setNewNoteText(e.target.value)}
-                placeholder="Type a new note..."
+                placeholder="Enter tactical note..."
                 aria-label="Type a new note"
-                className="cosmic-input flex-1 min-w-0 h-10 px-1 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none"
+                className="cosmic-input flex-1 min-w-0 h-10 px-2.5 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none"
               />
               <button
                 type="submit"
-                className="hud-action-cyan inline-flex items-center gap-1 h-10 px-4 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00f3ff]"
+                className="hud-action-cyan inline-flex items-center gap-1 h-10 px-4 rounded-[2px] font-mono text-xs font-bold tracking-wider border whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00f3ff]"
               >
                 <Plus className="w-3.5 h-3.5 text-[#00f3ff]" />
-                <span>Add</span>
+                <span>ADD</span>
               </button>
             </form>
           </section>
@@ -2127,8 +2139,9 @@ export default function App() {
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             role="status"
             aria-live="polite"
-            className="fixed bottom-5 right-5 z-50 cosmic-panel px-3 py-2 flex items-center gap-2.5 max-w-sm"
+            className="fixed bottom-5 right-5 z-50 stark-glass-panel rounded-[2px] px-4 py-2.5 flex items-center gap-2.5 max-w-sm"
           >
+            <WireframeCorners size="sm" />
             <Check className="w-4 h-4 stroke-[2.5] text-emerald-300 shrink-0" />
             <div className="min-w-0 pr-1">
               <p className="text-xs sm:text-sm font-semibold text-white leading-tight truncate">
@@ -2142,7 +2155,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Google Sheet Sync Modal */}
+      {/* Google Sheet Sync Modal (Fallback Paste & Published CSV URL) */}
       <AnimatePresence>
         {sheetModalOpen && (
           <motion.div
@@ -2150,7 +2163,7 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040711]/88"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040711]/90"
             role="dialog"
             aria-modal="true"
             aria-labelledby="sheet-sync-title"
@@ -2160,8 +2173,9 @@ export default function App() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="w-full max-w-2xl max-h-[90vh] overflow-y-auto cosmic-scroll cosmic-panel p-6 space-y-5"
+              className="w-full max-w-2xl max-h-[90vh] overflow-y-auto cosmic-scroll stark-glass-panel rounded-[2px] p-6 space-y-5"
             >
+              <WireframeCorners size="md" />
               <div className="space-y-1.5">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3">
@@ -2181,7 +2195,7 @@ export default function App() {
                     type="button"
                     onClick={() => setSheetModalOpen(false)}
                     aria-label="Close modal"
-                    className="hud-action-cyan w-8 h-8 rounded-lg flex items-center justify-center border cursor-pointer"
+                    className="hud-action-cyan w-8 h-8 rounded-[2px] flex items-center justify-center border cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2209,7 +2223,7 @@ export default function App() {
                     type="button"
                     onClick={handleFetchGoogleSheet}
                     disabled={syncLoading}
-                    className="hud-action-cyan inline-flex items-center gap-1.5 px-4 h-9 rounded-xl text-xs font-semibold border disabled:opacity-60 whitespace-nowrap cursor-pointer shrink-0"
+                    className="hud-action-cyan inline-flex items-center gap-1.5 px-4 h-9 rounded-[2px] text-xs font-semibold border disabled:opacity-60 whitespace-nowrap cursor-pointer shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 text-[#00f3ff] ${syncLoading ? 'animate-spin' : ''}`} />
                     <span>{syncLoading ? 'Fetching...' : 'Fetch Sheet'}</span>
@@ -2252,7 +2266,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleCopySheetRow}
-                    className="hud-action-cyan inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border cursor-pointer"
+                    className="hud-action-cyan inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] text-xs font-medium border cursor-pointer"
                   >
                     {rowCopied ? (
                       <>
@@ -2270,7 +2284,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleApplyPastedRows}
-                    className="hud-action-cyan inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
+                    className="hud-action-cyan inline-flex items-center gap-1.5 px-5 py-2 rounded-[2px] text-xs font-semibold border cursor-pointer"
                   >
                     <span>Analyze &amp; Sync</span>
                   </button>
@@ -2300,8 +2314,9 @@ export default function App() {
                       {batchBreakdown.map((batch) => (
                         <div
                           key={batch.name}
-                          className="rounded-xl border border-[#00f3ff]/25 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums"
+                          className="stark-glass-card rounded-[2px] px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums"
                         >
+                          <WireframeCorners size="sm" />
                           <span className="font-bold text-white truncate">{batch.name}</span>
                           <span className="text-slate-200 shrink-0">
                             <span className="text-emerald-300">{batch.live}L</span>

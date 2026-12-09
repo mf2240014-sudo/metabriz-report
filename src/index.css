@@ -4,6 +4,7 @@
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-calligraphy: "Great Vibes", Georgia, cursive;
 }
 
 @layer base {
@@ -41,12 +42,12 @@
 
 .orbit-spin-cw {
   transform-origin: center;
-  animation: orbitSpinSlow 36s linear infinite;
+  animation: orbitSpinSlow 32s linear infinite;
 }
 
 .orbit-spin-ccw {
   transform-origin: center;
-  animation: orbitSpinReverse 26s linear infinite;
+  animation: orbitSpinReverse 22s linear infinite;
 }
 
 .hud-radar-sweep {
@@ -56,7 +57,7 @@
 
 @keyframes hudPulse {
   0%, 100% {
-    opacity: 0.55;
+    opacity: 0.58;
   }
   50% {
     opacity: 1;
@@ -71,154 +72,179 @@
   0% {
     background-position: 0% 50%;
     filter:
-      drop-shadow(0 0 8px rgba(0, 243, 255, 0.85))
-      drop-shadow(0 0 20px rgba(255, 215, 0, 0.45));
+      drop-shadow(0 0 10px rgba(0, 243, 255, 0.72))
+      drop-shadow(0 0 22px rgba(245, 185, 66, 0.48));
   }
   50% {
     background-position: 100% 50%;
     filter:
-      drop-shadow(0 0 12px rgba(255, 215, 0, 0.9))
-      drop-shadow(0 0 26px rgba(0, 243, 255, 0.8));
+      drop-shadow(0 0 14px rgba(255, 215, 0, 0.85))
+      drop-shadow(0 0 26px rgba(0, 243, 255, 0.75));
   }
   100% {
     background-position: 0% 50%;
     filter:
-      drop-shadow(0 0 8px rgba(0, 243, 255, 0.85))
-      drop-shadow(0 0 20px rgba(255, 215, 0, 0.45));
+      drop-shadow(0 0 10px rgba(0, 243, 255, 0.72))
+      drop-shadow(0 0 22px rgba(245, 185, 66, 0.48));
   }
 }
 
-.golden-cyan-shimmer {
+.luxury-profile-title {
+  font-family: var(--font-calligraphy);
   background: linear-gradient(
-    110deg,
-    #00f3ff 0%,
-    #ffd700 28%,
-    #ffffff 50%,
-    #00f3ff 74%,
-    #ffd700 100%
+    115deg,
+    #e0faff 0%,
+    #38bdf8 26%,
+    #ffe49e 54%,
+    #ffffff 74%,
+    #67e8f9 100%
   );
-  background-size: 240% auto;
+  background-size: 220% auto;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: goldenCyanShimmer 4.2s ease-in-out infinite;
+  animation: goldenCyanShimmer 5s ease-in-out infinite;
 }
 
 .neon-cyan-glow {
   text-shadow:
-    0 0 8px rgba(0, 243, 255, 0.85),
-    0 0 18px rgba(0, 243, 255, 0.45),
+    0 0 8px rgba(0, 243, 255, 0.82),
+    0 0 18px rgba(0, 243, 255, 0.42),
     0 1px 3px rgba(2, 6, 20, 0.95);
 }
 
 .neon-gold-glow {
   text-shadow:
-    0 0 8px rgba(255, 215, 0, 0.85),
-    0 0 18px rgba(255, 215, 0, 0.45),
+    0 0 8px rgba(251, 191, 36, 0.85),
+    0 0 18px rgba(245, 158, 11, 0.45),
     0 1px 3px rgba(2, 6, 20, 0.95);
 }
 
 .hud-progress-glow {
   filter:
-    drop-shadow(0 0 6px rgba(0, 243, 255, 0.85))
-    drop-shadow(0 0 12px rgba(255, 215, 0, 0.35));
+    drop-shadow(0 0 6px rgba(0, 243, 255, 0.78))
+    drop-shadow(0 0 10px rgba(251, 191, 36, 0.28));
+}
+
+/* Pure Transparent Wireframe HUD Surfaces (100% transparent so starry sky, nebula & 3D Moon shine directly through) */
+.stark-glass-panel {
+  position: relative;
+  background: transparent !important;
+  border: 1px solid rgba(0, 240, 255, 0.3) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.stark-glass-card {
+  position: relative;
+  background: transparent !important;
+  border: 1px solid rgba(0, 240, 255, 0.3) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: border-color 180ms ease, transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.stark-glass-card:hover {
+  border-color: rgba(0, 240, 255, 0.65) !important;
+}
+
+/* Wireframe Glowing Gold CTA Button */
+.stark-gold-btn {
+  background: transparent !important;
+  border: 1px solid rgba(251, 191, 36, 0.75) !important;
+  color: #fde68a;
+  text-shadow: 0 0 10px rgba(251, 191, 36, 0.85);
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
+}
+
+.stark-gold-btn:hover {
+  background: transparent !important;
+  border-color: #ffd700 !important;
+  color: #ffffff;
 }
 
 .hud-action-cyan {
   background: transparent !important;
-  border-color: rgba(0, 243, 255, 0.72);
+  border-color: rgba(0, 240, 255, 0.48) !important;
   color: #e0faff;
-  text-shadow: 0 0 8px rgba(0, 243, 255, 0.8);
-  filter: drop-shadow(0 0 6px rgba(0, 243, 255, 0.48));
-  transition: border-color 180ms ease, color 180ms ease, text-shadow 180ms ease, filter 180ms ease;
+  text-shadow: 0 0 8px rgba(0, 240, 255, 0.78);
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
 }
 
 .hud-action-cyan:hover {
-  border-color: #00f3ff;
+  background: transparent !important;
+  border-color: #00f0ff !important;
   color: #ffffff;
-  text-shadow:
-    0 0 10px rgba(0, 243, 255, 1),
-    0 0 18px rgba(255, 215, 0, 0.45);
-  filter: drop-shadow(0 0 11px rgba(0, 243, 255, 0.85));
+  text-shadow: 0 0 10px rgba(0, 240, 255, 0.95);
 }
 
 .hud-action-emerald {
   background: transparent !important;
-  border-color: rgba(52, 211, 153, 0.72);
+  border-color: rgba(52, 211, 153, 0.55) !important;
   color: #d1fae5;
-  text-shadow:
-    0 0 8px rgba(52, 211, 153, 0.8),
-    0 0 14px rgba(0, 243, 255, 0.35);
-  filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.48));
-  transition: border-color 180ms ease, color 180ms ease, text-shadow 180ms ease, filter 180ms ease;
+  text-shadow: 0 0 8px rgba(52, 211, 153, 0.78);
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
 }
 
 .hud-action-emerald:hover {
-  border-color: #34d399;
+  background: transparent !important;
+  border-color: #34d399 !important;
   color: #ffffff;
-  text-shadow:
-    0 0 10px rgba(52, 211, 153, 1),
-    0 0 18px rgba(0, 243, 255, 0.5);
-  filter: drop-shadow(0 0 11px rgba(52, 211, 153, 0.85));
+  text-shadow: 0 0 10px rgba(52, 211, 153, 0.98);
 }
 
-/* 100% Transparent Floating Containers (No Boxes, No Fills, No Shadows, No Blur) */
-.cosmic-panel {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  text-shadow: 0 1px 4px rgba(2, 6, 20, 0.96), 0 0 10px rgba(2, 6, 20, 0.85);
-}
-
-/* 100% Transparent Stat Boxes & Capsules */
-.cosmic-capsule {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* 100% Transparent Inputs with Crisp Thin Bottom Underline */
+/* Transparent Wireframe Inputs */
 .cosmic-input {
   background: transparent !important;
-  border: none !important;
-  border-bottom: 1px solid rgba(34, 211, 238, 0.45) !important;
-  border-radius: 0 !important;
+  border: 1px solid rgba(0, 240, 255, 0.3) !important;
+  border-bottom: 1px solid rgba(0, 240, 255, 0.55) !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  border-radius: 0.25rem;
   transition: border-color 160ms ease;
 }
 
 .cosmic-input:focus-within,
 .cosmic-input:focus {
   background: transparent !important;
-  border-bottom-color: rgba(103, 232, 249, 0.95) !important;
-  box-shadow: none !important;
+  border-color: rgba(0, 240, 255, 0.7) !important;
+  border-bottom-color: rgba(251, 191, 36, 0.9) !important;
 }
 
-/* 100% Transparent Sticky Note Item */
+/* Transparent Wireframe Sticky Note Card */
 .cosmic-note-card {
+  position: relative;
   background: transparent !important;
-  border: none !important;
-  border-bottom: 1px solid rgba(34, 211, 238, 0.22) !important;
-  border-radius: 0 !important;
+  border: 1px solid rgba(0, 240, 255, 0.3) !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  border-radius: 0.25rem;
   transition: border-color 160ms ease;
 }
 
 .cosmic-note-card:hover {
-  border-bottom-color: rgba(56, 189, 248, 0.55) !important;
-  box-shadow: none !important;
+  border-color: rgba(251, 191, 36, 0.6) !important;
+  background: transparent !important;
 }
 
-/* Transparent Scrollbar for Note Board */
+/* Crisp text legibility over starry sky without box fills */
+.hud-text-shadow {
+  text-shadow: 0 1px 4px rgba(2, 6, 20, 0.95);
+}
+
 .cosmic-scroll::-webkit-scrollbar {
   width: 6px;
 }
@@ -237,7 +263,6 @@
   background: rgba(34, 211, 238, 0.5);
 }
 
-/* Remove number input spinner arrows */
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
