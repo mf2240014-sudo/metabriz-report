@@ -48,6 +48,8 @@ interface IdBatch {
   name: string;
   live: number;
   total: number;
+  warmup?: number;
+  dead?: number;
 }
 
 interface StickyNoteItem {
@@ -71,6 +73,7 @@ const STORAGE_KEYS = {
   execStatus: 'metabriz_executive_status_v1',
   sheetUrl: 'metabriz_google_sheet_url_v1',
   lastSync: 'metabriz_google_sheet_last_sync_v1',
+  sheetDeadId: 'metabriz_sheet_dead_id_v1',
 };
 
 function formatTodayReportDate(): string {
@@ -307,31 +310,48 @@ const US_STATE_NAMES = [
   'washington d c',
 ];
 
-const US_STATE_ABBREVIATIONS = new Set([
-  'al', 'ak', 'az', 'ar', 'ca', 'co', 'ct', 'de', 'fl', 'ga',
-  'hi', 'id', 'il', 'in', 'ia', 'ks', 'ky', 'la', 'me', 'md',
-  'ma', 'mi', 'mn', 'ms', 'mo', 'mt', 'ne', 'nv', 'nh', 'nj',
-  'nm', 'ny', 'nc', 'nd', 'oh', 'ok', 'or', 'pa', 'ri', 'sc',
-  'sd', 'tn', 'tx', 'ut', 'vt', 'va', 'wa', 'wv', 'wi', 'wy',
-  'dc',
-]);
+const US_STATE_ABBR_LIST = [
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
+  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
+  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
+  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
+  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
+  'DC',
+];
+
+const US_STATE_ABBREVIATIONS = new Set(US_STATE_ABBR_LIST.map((c) => c.toLowerCase()));
+const US_STATE_PAREN_REGEX = new RegExp(`\\(\\s*(${US_STATE_ABBR_LIST.join('|')})\\s*\\)`, 'i');
+const US_STATE_TRAILING_UPPER_REGEX = new RegExp(`(?:^|[\\s,])${`(${US_STATE_ABBR_LIST.join('|')})`}\\b`);
 
 function isValidUsState(rawCell: string): boolean {
   if (!rawCell) return false;
-  const cleaned = rawCell
+  const trimmed = rawCell.trim();
+  if (!trimmed) return false;
+
+  const lower = trimmed
     .toLowerCase()
     .replace(/[.,()[\]{}]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!cleaned || cleaned === 'state' || cleaned === 'states') return false;
-  if (US_STATE_ABBREVIATIONS.has(cleaned)) return true;
-  if (US_STATE_NAMES.includes(cleaned)) return true;
+  if (!lower || lower === 'state' || lower === 'states' || lower === 'us state' || lower === 'us states') {
+    return false;
+  }
 
-  // Match cells like "Miami, Florida" or "Los Angeles CA" or "New York NY"
+  // Match parenthesized US State abbreviations like "(CA)", "Los Angeles (CA)", "(NY)", "(TX)"
+  if (US_STATE_PAREN_REGEX.test(trimmed)) return true;
+
+  // Match standalone 2-letter US State codes like "CA", "NY", "TX", "FL", "PA"
+  if (US_STATE_ABBREVIATIONS.has(lower)) return true;
+
+  // Match uppercase trailing state codes like "Miami, FL" or "Austin TX"
+  if (US_STATE_TRAILING_UPPER_REGEX.test(trimmed)) return true;
+
+  // Match full US State names anywhere in the cell
+  if (US_STATE_NAMES.includes(lower)) return true;
   for (const name of US_STATE_NAMES) {
     const escaped = name.replace(/\s+/g, '\\s+');
-    if (new RegExp(`\\b${escaped}\\b`, 'i').test(cleaned)) {
+    if (new RegExp(`\\b${escaped}\\b`, 'i').test(lower)) {
       return true;
     }
   }
@@ -419,6 +439,7 @@ function isSensitiveDataCell(cell: string): boolean {
 }
 
 interface TableColumnMap {
+  emailIdCol: number;
   stateCol: number;
   idStatusCol: number;
   postStatusCol: number;
@@ -431,6 +452,7 @@ function isStateHeaderCell(cell: string): boolean {
 }
 
 function detectTableColumnMap(cells: string[]): TableColumnMap | null {
+  let emailIdCol = -1;
   let stateCol = -1;
   let idStatusCol = -1;
   let postStatusCol = -1;
@@ -447,11 +469,19 @@ function detectTableColumnMap(cells: string[]): TableColumnMap | null {
       postStatusCol = i;
     } else if (/^(?:t\.?\s*posts?|total\s*posts?|মোট\s*পোস্ট)$/iu.test(lower) && tPostCol === -1) {
       tPostCol = i;
+    } else if (
+      emailIdCol === -1 &&
+      (/^(?:email(?:\s*\/\s*id)?|e-?mail(?:\s*id)?|id\s*\/\s*email|fb\s*id|uid|account|profile\s*id|^id$)$/i.test(
+        lower
+      ) ||
+        (lower.includes('email') && !lower.includes('status')))
+    ) {
+      emailIdCol = i;
     }
   }
 
   if (stateCol !== -1 && (idStatusCol !== -1 || postStatusCol !== -1)) {
-    return { stateCol, idStatusCol, postStatusCol, tPostCol };
+    return { emailIdCol, stateCol, idStatusCol, postStatusCol, tPostCol };
   }
   return null;
 }
@@ -468,7 +498,6 @@ function detectTableSplitIndex(rows: string[][]): number {
     if (stateCols.length >= 2) {
       const first = stateCols[0];
       const second = stateCols[1];
-      // Look for the blank separator column (typically Col L = index 11) between left and right tables
       for (let k = first + 2; k <= second - 2; k++) {
         if (!row[k]) return k;
       }
@@ -481,8 +510,8 @@ function detectTableSplitIndex(rows: string[][]): number {
     }
   }
 
-  // Default split at Col L (index 11: Left = A-K [0..10], Right = M-W [12+]) when wide enough
-  return maxCols > 12 ? 11 : -1;
+  // Left table: columns 0-10; Col 11 separator; Right table: columns 12-22
+  return maxCols > 11 ? 11 : -1;
 }
 
 function detectBatchIdInSlice(cells: string[]): string | null {
@@ -493,6 +522,44 @@ function detectBatchIdInSlice(cells: string[]): string | null {
     }
   }
   return null;
+}
+
+function hasEmailOrNumericId(
+  cells: string[],
+  colMap: TableColumnMap
+): boolean {
+  if (colMap.emailIdCol >= 0) {
+    const val = (cells[colMap.emailIdCol] ?? '').trim();
+    if (val && (/@/.test(val) || /\d{5,}/.test(val))) {
+      return true;
+    }
+  }
+
+  // Fallback check across non-status/non-state/non-post columns (skipping 1-3 digit SL numbers at index 0)
+  for (let i = 0; i < cells.length; i++) {
+    if (
+      i === colMap.stateCol ||
+      i === colMap.idStatusCol ||
+      i === colMap.postStatusCol ||
+      i === colMap.tPostCol
+    ) {
+      continue;
+    }
+    const val = (cells[i] ?? '').trim();
+    if (!val) continue;
+    if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(val)) return true;
+    if (i > 0 && /^\d{6,}$/.test(val)) return true;
+  }
+  return false;
+}
+
+function isSummaryBannerSlice(cells: string[]): boolean {
+  const joined = cells.filter(Boolean).join(' ');
+  if (!joined) return false;
+  // Ignore top summary banner rows (unless it is solely a batch section header)
+  const hasBannerKeys = /মোট\s*ID\s*[:：]|মোট\s*পোস্ট\s*[:：]/iu.test(joined);
+  const hasBatchName = TRACKED_BATCH_DEFINITIONS.some((def) => def.regex.test(joined));
+  return hasBannerKeys && !hasBatchName;
 }
 
 function parseNumericPostCount(cell: string): number {
@@ -532,13 +599,19 @@ function analyzeRowsByTableSection(
   let deadCount = 0;
   let marketplacePostsSum = 0;
 
-  const batchStats = new Map<string, { live: number; total: number }>();
+  const batchStats = new Map<
+    string,
+    { live: number; warmup: number; dead: number; total: number }
+  >();
   const batchSeen = new Set<string>();
 
   const processSlice = (side: 'left' | 'right', cells: string[]) => {
     if (cells.length === 0 || !cells.some(Boolean)) return;
 
-    // 1. Check if this side slice is a column header row (States, ID Status, Post Status, T. Post)
+    // 0. Completely ignore top summary banner rows
+    if (isSummaryBannerSlice(cells)) return;
+
+    // 1. Detect column headers (Email/ID, States, ID Status, Post Status, T. Post)
     const detectedCols = detectTableColumnMap(cells);
     if (detectedCols) {
       sideState[side].colMap = detectedCols;
@@ -547,7 +620,19 @@ function analyzeRowsByTableSection(
 
     const state = sideState[side];
 
-    // 2. Evaluate if this slice is a valid ID row first
+    // 2. Check if this slice is a batch section header (Atik ID, Firefox ID, 780780 ID, math1969@ ID, Pikka ID, Email ID)
+    const foundBatchId = detectBatchIdInSlice(cells);
+    if (foundBatchId) {
+      const stateValInBatch = state.colMap && state.colMap.stateCol >= 0 ? (cells[state.colMap.stateCol] ?? '') : '';
+      const hasIdentityInBatch = state.colMap ? hasEmailOrNumericId(cells, state.colMap) : false;
+      if (!isValidUsState(stateValInBatch) && !hasIdentityInBatch) {
+        state.currentBatchId = foundBatchId;
+        batchSeen.add(foundBatchId);
+        return;
+      }
+    }
+
+    // 3. Evaluate valid ID record using active side colMap
     if (state.colMap) {
       const { stateCol, idStatusCol, postStatusCol, tPostCol } = state.colMap;
       const stateVal = stateCol >= 0 ? (cells[stateCol] ?? '') : '';
@@ -555,20 +640,22 @@ function analyzeRowsByTableSection(
       const postStatusVal = postStatusCol >= 0 ? (cells[postStatusCol] ?? '') : '';
       const tPostVal = tPostCol >= 0 ? (cells[tPostCol] ?? '') : '';
 
-      if (isValidUsState(stateVal) && (idStatusVal.trim() !== '' || postStatusVal.trim() !== '')) {
+      const validState = isValidUsState(stateVal);
+      const validIdentity = hasEmailOrNumericId(cells, state.colMap);
+
+      if (validState || validIdentity) {
         totalValidRows += 1;
 
         const isNoPost = /no\s*post/i.test(idStatusVal);
-        const isDead = /disable|video\s*selfie/i.test(idStatusVal);
+        const isDead =
+          /disable|video\s*selfie/i.test(idStatusVal) || /id\s*gone/i.test(postStatusVal);
         const isLive =
           (/(?:post\s*)?live\s*id\b|\bpost\s*live\b/i.test(idStatusVal) ||
             /^live$/i.test(idStatusVal.trim())) &&
           !isNoPost &&
           !isDead;
         const isWarmup =
-          (/no\s*post(?:\s*live)?(?:\s*id)?|\bnew\s*id\b|warmup/i.test(idStatusVal) ||
-            isNoPost) &&
-          !isDead;
+          (/no\s*post\s*live\s*id|\bnew\s*id\b/i.test(idStatusVal) || isNoPost) && !isDead;
         const isDlSubmit =
           /dl\s*submit/i.test(postStatusVal) || /dl\s*submit/i.test(idStatusVal);
 
@@ -580,21 +667,20 @@ function analyzeRowsByTableSection(
         marketplacePostsSum += parseNumericPostCount(tPostVal);
 
         if (state.currentBatchId) {
-          const prev = batchStats.get(state.currentBatchId) ?? { live: 0, total: 0 };
+          const prev = batchStats.get(state.currentBatchId) ?? {
+            live: 0,
+            warmup: 0,
+            dead: 0,
+            total: 0,
+          };
           batchStats.set(state.currentBatchId, {
             live: prev.live + (isLive ? 1 : 0),
+            warmup: prev.warmup + (isWarmup ? 1 : 0),
+            dead: prev.dead + (isDead ? 1 : 0),
             total: prev.total + 1,
           });
         }
-        return;
       }
-    }
-
-    // 3. Otherwise, check if this slice is a batch section header (Atik ID, Firefox ID, etc.)
-    const foundBatchId = detectBatchIdInSlice(cells);
-    if (foundBatchId) {
-      state.currentBatchId = foundBatchId;
-      batchSeen.add(foundBatchId);
     }
   };
 
@@ -616,13 +702,20 @@ function analyzeRowsByTableSection(
   const updatedBatches: IdBatch[] = TRACKED_BATCH_DEFINITIONS.map((def) => {
     const counted = batchStats.get(def.id);
     if (counted && counted.total > 0) {
-      return { id: def.id, name: def.name, live: counted.live, total: counted.total };
+      return {
+        id: def.id,
+        name: def.name,
+        live: counted.live,
+        total: counted.total,
+        warmup: counted.warmup,
+        dead: counted.dead,
+      };
     }
     if (batchSeen.has(def.id)) {
-      return { id: def.id, name: def.name, live: 0, total: 1 };
+      return { id: def.id, name: def.name, live: 0, total: 0, warmup: 0, dead: 0 };
     }
     const existing = currentBatches.find((b) => b.id === def.id);
-    return existing ?? { id: def.id, name: def.name, live: 0, total: 1 };
+    return existing ?? { id: def.id, name: def.name, live: 0, total: 1, warmup: 0, dead: 0 };
   });
 
   return {
@@ -637,211 +730,52 @@ function analyzeRowsByTableSection(
   };
 }
 
-function extractBatchCountsFromContext(
-  afterAliasText: string,
-  followingCells: string[]
-): { live: number; total: number } | null {
-  const tryExtractFromString = (text: string): { live: number; total: number } | null => {
-    if (!text) return null;
-    const cleaned = cleanCsvCell(text);
-    if (!cleaned) return null;
-
-    const slashMatch = cleaned.match(/(\d+)\s*\/\s*(\d+)/);
-    if (slashMatch) {
-      const live = Math.max(0, Number(slashMatch[1]));
-      const total = Math.max(1, Number(slashMatch[2]));
-      return { live: Math.min(live, total), total };
-    }
-
-    const totalMatch = cleaned.match(/(?:total|মোট)(?:\s*id)?\s*[:：=\-]?\s*(\d+)/iu);
-    let liveVal: number | null = null;
-    let noPostVal: number | null = null;
-
-    const liveMatches = cleaned.matchAll(/(no\s+)?(?:post\s*)?live(?:\s*id)?\s*[:：=\-]?\s*(\d+)/giu);
-    for (const m of liveMatches) {
-      const parsed = Math.max(0, Number(m[2]));
-      if (m[1]) {
-        if (noPostVal === null) noPostVal = parsed;
-      } else if (liveVal === null) {
-        liveVal = parsed;
-      }
-    }
-
-    if (totalMatch && liveVal !== null) {
-      const total = Math.max(1, Number(totalMatch[1]));
-      return { live: Math.min(liveVal, total), total };
-    }
-
-    if (totalMatch && noPostVal !== null) {
-      const total = Math.max(1, Number(totalMatch[1]));
-      return { live: Math.max(0, total - noPostVal), total };
-    }
-
-    return null;
-  };
-
-  const directMatch = tryExtractFromString(afterAliasText);
-  if (directMatch) return directMatch;
-
-  const combined = [afterAliasText, ...followingCells].filter(Boolean).join(' ').trim();
-  const combinedMatch = tryExtractFromString(combined);
-  if (combinedMatch) return combinedMatch;
-
-  const numericFollowers = followingCells
-    .map((c) => c.trim())
-    .filter((c) => /^\d+$/.test(c))
-    .map((c) => Number(c));
-
-  if (numericFollowers.length >= 2) {
-    const live = Math.max(0, numericFollowers[0]);
-    const total = Math.max(1, numericFollowers[1]);
-    return { live: Math.min(live, total), total };
-  }
-
-  return null;
-}
-
 function parseSheetTextToUpdates(
   rawText: string,
   currentBatches: IdBatch[]
 ): {
   batches: IdBatch[] | null;
   metricsPartial: Partial<DailyReportMetrics> | null;
+  deadCount: number | null;
   summary: string;
 } {
   const rows = parseDelimitedRows(rawText);
 
   if (rows.length === 0) {
-    return { batches: null, metricsPartial: null, summary: 'No rows found to parse in CSV.' };
-  }
-
-  // Primary Engine: Full-sheet row-by-row scan across Left (A-K) and Right (M-W) tables
-  const rowAnalysis = analyzeRowsByTableSection(rows, currentBatches);
-  if (rowAnalysis) {
-    const metricsPartial: Partial<DailyReportMetrics> = {
-      totalId: rowAnalysis.totalValidRows,
-      usaId: rowAnalysis.totalValidRows,
-      liveId: rowAnalysis.liveCount,
-      warmupId: rowAnalysis.warmupCount,
-      dlSubmitted: rowAnalysis.dlSubmittedCount,
-      marketplacePosts: rowAnalysis.marketplacePostsSum,
-    };
-
-    return {
-      batches: rowAnalysis.batches,
-      metricsPartial,
-      summary: `Row scan complete (${rowAnalysis.totalValidRows} IDs): Live ${rowAnalysis.liveCount} · Warmup ${rowAnalysis.warmupCount} · DL ${rowAnalysis.dlSubmittedCount} · Dead ${rowAnalysis.deadCount} · Posts ${rowAnalysis.marketplacePostsSum} · ${rowAnalysis.matchedBatchCount} batches.`,
-    };
-  }
-
-  // Secondary Fallback: Manual pasted banner/header text when no full data table rows are present
-  const metricsPartial: Partial<DailyReportMetrics> = {};
-  const matchedBatchMap = new Map<string, { live: number; total: number }>();
-
-  for (const rawCells of rows) {
-    const safeCells = rawCells.map((cell) => (isSensitiveDataCell(cell) ? '' : cell));
-    const safeJoinedRow = safeCells.filter(Boolean).join(' ');
-    if (!safeJoinedRow) continue;
-
-    const candidateStrings: string[] = [safeJoinedRow];
-    for (let i = 0; i < safeCells.length; i++) {
-      if (safeCells[i]) {
-        candidateStrings.push(safeCells[i]);
-        if (safeCells[i + 1]) {
-          candidateStrings.push(`${safeCells[i]} ${safeCells[i + 1]}`);
-        }
-      }
-    }
-
-    for (const text of candidateStrings) {
-      const totalIdMatch = text.match(/মোট\s*ID\s*[:：=\-]?\s*(\d+)/iu);
-      if (totalIdMatch && metricsPartial.totalId === undefined) {
-        const val = Math.max(0, parseInt(totalIdMatch[1], 10));
-        metricsPartial.totalId = val;
-        metricsPartial.usaId = val;
-      }
-
-      const postsMatch = text.match(/মোট\s*পোস্ট\s*[:：=\-]?\s*(\d+)/iu);
-      if (postsMatch && metricsPartial.marketplacePosts === undefined) {
-        metricsPartial.marketplacePosts = Math.max(0, parseInt(postsMatch[1], 10));
-      }
-
-      const isBatchRowWithoutGrandTotal =
-        TRACKED_BATCH_DEFINITIONS.some((def) => def.regex.test(text)) &&
-        !/মোট\s*(?:ID|পোস্ট)|no\s+post\s*live/iu.test(text);
-
-      const postLiveMatches = text.matchAll(/(no\s+)?post\s*live\s*[:：=\-]?\s*(\d+)/giu);
-      for (const m of postLiveMatches) {
-        const val = Math.max(0, parseInt(m[2], 10));
-        if (m[1]) {
-          if (metricsPartial.warmupId === undefined) metricsPartial.warmupId = val;
-        } else if (!isBatchRowWithoutGrandTotal) {
-          if (metricsPartial.liveId === undefined) metricsPartial.liveId = val;
-        }
-      }
-    }
-
-    for (let i = 0; i < safeCells.length; i++) {
-      const cell = safeCells[i];
-      if (!cell) continue;
-
-      for (const def of TRACKED_BATCH_DEFINITIONS) {
-        if (def.regex.test(cell)) {
-          const afterAlias = cell.replace(def.regex, ' ').trim();
-          const following: string[] = [];
-          for (let j = i + 1; j < Math.min(safeCells.length, i + 12) && following.length < 6; j++) {
-            const nextCell = safeCells[j];
-            if (!nextCell) continue;
-            if (TRACKED_BATCH_DEFINITIONS.some((other) => other.regex.test(nextCell))) {
-              break;
-            }
-            following.push(nextCell);
-          }
-          const extracted = extractBatchCountsFromContext(afterAlias, following);
-          if (extracted) {
-            matchedBatchMap.set(def.id, extracted);
-          }
-        }
-      }
-    }
-  }
-
-  let updatedBatches: IdBatch[] | null = null;
-  if (matchedBatchMap.size > 0) {
-    updatedBatches = TRACKED_BATCH_DEFINITIONS.map((def) => {
-      const matched = matchedBatchMap.get(def.id);
-      if (matched) {
-        return { id: def.id, name: def.name, live: matched.live, total: matched.total };
-      }
-      const existing = currentBatches.find((b) => b.id === def.id);
-      return existing ?? { id: def.id, name: def.name, live: 0, total: 1 };
-    });
-  }
-
-  const batchCount = matchedBatchMap.size;
-  const metricCount = Object.keys(metricsPartial).length;
-
-  if (batchCount === 0 && metricCount === 0) {
     return {
       batches: null,
       metricsPartial: null,
-      summary:
-        'No valid ID table rows (States + ID Status/Post Status) or tracked batch headers were found in this CSV.',
+      deadCount: null,
+      summary: 'No rows found to parse in CSV.',
     };
   }
 
-  const syncedItems: string[] = [];
-  if (metricsPartial.totalId !== undefined) syncedItems.push(`Total ${metricsPartial.totalId}`);
-  if (metricsPartial.liveId !== undefined) syncedItems.push(`Live ${metricsPartial.liveId}`);
-  if (metricsPartial.warmupId !== undefined) syncedItems.push(`Warmup ${metricsPartial.warmupId}`);
-  if (metricsPartial.marketplacePosts !== undefined)
-    syncedItems.push(`Posts ${metricsPartial.marketplacePosts}`);
-  if (batchCount > 0) syncedItems.push(`${batchCount} ID batch${batchCount > 1 ? 'es' : ''}`);
+  // Strictly ignore top summary banner and scan every ID row across Left (0-10) & Right (12-22) tables
+  const rowAnalysis = analyzeRowsByTableSection(rows, currentBatches);
+  if (!rowAnalysis) {
+    return {
+      batches: null,
+      metricsPartial: null,
+      deadCount: null,
+      summary:
+        'No valid ID rows found in Left (Cols A–K) or Right (Cols M–W) tables. Ensure the CSV has column headers (States, ID Status, Post Status, T. Post) and US State abbreviations or Emails/Numeric IDs.',
+    };
+  }
+
+  const metricsPartial: Partial<DailyReportMetrics> = {
+    totalId: rowAnalysis.totalValidRows,
+    usaId: rowAnalysis.totalValidRows,
+    liveId: rowAnalysis.liveCount,
+    warmupId: rowAnalysis.warmupCount,
+    dlSubmitted: rowAnalysis.dlSubmittedCount,
+    marketplacePosts: rowAnalysis.marketplacePostsSum,
+  };
 
   return {
-    batches: updatedBatches,
-    metricsPartial: metricCount > 0 ? metricsPartial : null,
-    summary: `Synced ${syncedItems.join(' · ')} safely (sensitive columns ignored).`,
+    batches: rowAnalysis.batches,
+    metricsPartial,
+    deadCount: rowAnalysis.deadCount,
+    summary: `Synced ${rowAnalysis.totalValidRows} IDs (${rowAnalysis.liveCount} Live · ${rowAnalysis.warmupCount} Warmup · ${rowAnalysis.deadCount} Dead/Disabled · ${rowAnalysis.dlSubmittedCount} DL · ${rowAnalysis.marketplacePostsSum} Posts · ${rowAnalysis.matchedBatchCount} batches).`,
   };
 }
 
@@ -889,12 +823,16 @@ function BatchMiniProgressBar({
   name,
   live,
   total,
+  warmup,
+  dead,
   editing,
   onChange,
 }: {
   name: string;
   live: number;
   total: number;
+  warmup?: number;
+  dead?: number;
   editing: boolean;
   onChange: (field: 'live' | 'total', val: number) => void;
 }) {
@@ -937,6 +875,13 @@ function BatchMiniProgressBar({
           style={{ width: `${pct}%` }}
         />
       </div>
+
+      {(warmup !== undefined || dead !== undefined) && !editing && (
+        <div className="flex items-center justify-between font-mono text-[10px] text-slate-300/80 tabular-nums">
+          <span>Warmup: {warmup ?? 0}</span>
+          <span className={(dead ?? 0) > 0 ? 'text-rose-300' : ''}>Dead: {dead ?? 0}</span>
+        </div>
+      )}
 
       {editing && (
         <div className="flex items-center justify-end gap-1.5 pt-1">
@@ -1053,6 +998,19 @@ export default function App() {
   const [editingBatches, setEditingBatches] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
+  const [sheetDeadId, setSheetDeadId] = useState<number | null>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.sheetDeadId);
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (!Number.isNaN(parsed) && parsed >= 0) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
   // Google Sheet Sync Modal States
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string>(() => {
@@ -1063,7 +1021,7 @@ export default function App() {
     }
   });
   const [sheetPasteText, setSheetPasteText] = useState<string>(
-    'মোট ID: 38, Post Live: 24, No Post Live: 14, মোট পোস্ট: 57\nFirefox ID (16/24)\nAtik ID (3/8)\nmath1969@ ID (3/5)\n780780 ID (1/2)\nPikka ID (1/1)\nEmail ID (0/2)'
+    'Atik ID\nSL,Email/ID,States,ID Status,Post Status,T. Post\n1,10008492011,Los Angeles (CA),Post Live ID,Active,4\n2,10008492012,Dallas (TX),No Post Live ID,Warmup,0\n3,10008492013,Miami (FL),Disable,ID Gone,0'
   );
   const [syncLoading, setSyncLoading] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
@@ -1137,6 +1095,15 @@ export default function App() {
   }, [stickyNotes]);
 
   useEffect(() => {
+    try {
+      if (sheetDeadId === null) localStorage.removeItem(STORAGE_KEYS.sheetDeadId);
+      else localStorage.setItem(STORAGE_KEYS.sheetDeadId, String(sheetDeadId));
+    } catch {
+      // ignore
+    }
+  }, [sheetDeadId]);
+
+  useEffect(() => {
     const updateClock = () => {
       const now = new Date();
       const timeStr = new Intl.DateTimeFormat('en-US', {
@@ -1198,8 +1165,9 @@ export default function App() {
   }, [metrics.liveId, metrics.totalId]);
 
   const deadRestrictedIds = useMemo(() => {
+    if (sheetDeadId !== null) return sheetDeadId;
     return Math.max(0, metrics.totalId - (metrics.liveId + metrics.warmupId));
-  }, [metrics.totalId, metrics.liveId, metrics.warmupId]);
+  }, [sheetDeadId, metrics.totalId, metrics.liveId, metrics.warmupId]);
 
   const avgPostsPerLiveId = useMemo(() => {
     if (metrics.liveId <= 0) return '0.00';
@@ -1240,6 +1208,9 @@ export default function App() {
     field: K,
     value: DailyReportMetrics[K]
   ) => {
+    if (field === 'totalId' || field === 'liveId' || field === 'warmupId') {
+      setSheetDeadId(null);
+    }
     setMetrics((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -1276,6 +1247,7 @@ export default function App() {
   };
 
   const handleResetDefaults = () => {
+    setSheetDeadId(null);
     setMetrics(getDefaultMetrics());
     triggerToast('Metrics Reset', 'Restored default daily office values');
   };
@@ -1380,6 +1352,7 @@ export default function App() {
         setSyncFeedback({ type: 'error', message: result.summary });
       } else {
         if (result.batches) setBatches(result.batches);
+        if (result.deadCount !== null) setSheetDeadId(result.deadCount);
         if (result.metricsPartial) {
           setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
         }
@@ -1416,6 +1389,7 @@ export default function App() {
       return;
     }
     if (result.batches) setBatches(result.batches);
+    if (result.deadCount !== null) setSheetDeadId(result.deadCount);
     if (result.metricsPartial) {
       setMetrics((prev) => ({ ...prev, ...result.metricsPartial }));
     }
@@ -1599,7 +1573,9 @@ export default function App() {
                     {deadRestrictedIds} Dead / Disabled
                   </div>
                   <div className="font-mono text-[11px] text-slate-300/90 tabular-nums mt-0.5">
-                    {metrics.totalId} Total − ({metrics.liveId} + {metrics.warmupId})
+                    {sheetDeadId !== null
+                      ? 'Disable / Video Selfie / ID Gone rows'
+                      : `${metrics.totalId} Total − (${metrics.liveId} + ${metrics.warmupId})`}
                   </div>
                 </div>
                 <div className="font-mono text-sm font-bold text-rose-300 drop-shadow-[0_0_8px_rgba(251,113,133,0.75)] tabular-nums shrink-0">
@@ -1837,6 +1813,8 @@ export default function App() {
                     name={batch.name}
                     live={batch.live}
                     total={batch.total}
+                    warmup={batch.warmup}
+                    dead={batch.dead}
                     editing={editingBatches}
                     onChange={(field, val) => handleBatchUpdate(batch.id, field, val)}
                   />
